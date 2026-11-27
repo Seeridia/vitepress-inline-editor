@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 import { createServer } from "node:http";
+import { loadEnvFile } from "node:process";
+import { parseArgs } from "node:util";
 import { githubHandler, serveRequest } from "./http.mjs";
 
+const { values } = parseArgs({ options: { "env-file": { type: "string" } } });
+if (values["env-file"]) loadEnvFile(values["env-file"]);
 const handler = githubHandler(process.env);
 const origin = new URL(process.env.SITE_ORIGIN).origin;
 createServer((req, res) => {

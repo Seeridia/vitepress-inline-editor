@@ -13,6 +13,8 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
   const origin = "https://notes.example";
   const json = (value, status = 200) => Response.json(value, { status });
   let branch, tip, pr, additions;
+  let installed = false,
+    lookups = 0;
   const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
     type: "pkcs8",
     format: "pem",
@@ -22,6 +24,11 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
     const req = new Request(input, init);
     const url = new URL(req.url);
     const route = req.method + " " + decodeURIComponent(url.pathname);
+    if (route === "GET /repos/fixture/notes/installation") {
+      lookups++;
+      assert.match(req.headers.get("authorization"), /^bearer [^.]+\.[^.]+\.[^.]+$/i);
+      return installed ? json({ id: 7 }) : json({ message: "Not Found" }, 404);
+    }
     if (route === "POST /app/installations/7/access_tokens") {
       assert.match(req.headers.get("authorization"), /^bearer [^.]+\.[^.]+\.[^.]+$/i);
       return json(
@@ -97,14 +104,20 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
     throw Error("Unexpected Octokit request " + resource);
   });
   const { createEditorHandler } = await import("vitepress-inline-editor/server");
-  const handle = createEditorHandler({
+  const options = {
     repository,
     branch: "main",
     include: [path],
     origin,
     sessionSecret: "s".repeat(40),
-    githubApp: { appId: "4", installationId: "7", privateKey },
-  });
+    githubApp: { appId: "4", privateKey },
+  };
+  const handle = createEditorHandler(options);
+  const sourceUrl = origin + "/api/editor/source?" + new URLSearchParams({ path, revision: base });
+  const beforeInstall = await handle(new Request(sourceUrl));
+  assert.equal(beforeInstall.status, 503);
+  assert.equal((await beforeInstall.json()).code, "app_not_installed");
+  installed = true;
   const read = await handle(
     new Request(origin + "/api/editor/source?" + new URLSearchParams({ path, revision: base })),
   );
@@ -133,4 +146,11 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
   const retried = await post();
   assert.equal(retried.status, 200);
   assert.equal((await retried.json()).review.state, "closed");
+  assert.equal(lookups, 2);
+  const explicit = createEditorHandler({
+    ...options,
+    githubApp: { ...options.githubApp, installationId: "7" },
+  });
+  assert.equal((await explicit(new Request(sourceUrl))).status, 200);
+  assert.equal(lookups, 2);
 });

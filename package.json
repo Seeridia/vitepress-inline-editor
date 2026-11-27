@@ -10,7 +10,8 @@
     "README.md"
   ],
   "bin": {
-    "vitepress-editor-api": "./bin/serve.mjs"
+    "vitepress-editor-api": "./bin/serve.mjs",
+    "vitepress-editor-setup": "./bin/setup.mjs"
   },
   "exports": {
     "./vitepress": {

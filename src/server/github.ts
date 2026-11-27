@@ -4,7 +4,7 @@ import { HttpError } from "./repository.js";
 
 export interface GitHubAppCredentials {
   appId: string;
-  installationId: string;
+  installationId?: string;
   privateKey: string;
 }
 export function gitHubRepository(
@@ -16,20 +16,37 @@ export function gitHubRepository(
     !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
     !credentials?.appId ||
     !credentials.privateKey ||
-    !/^\d+$/.test(credentials.installationId)
+    (credentials.installationId !== undefined && !/^[1-9]\d*$/.test(credentials.installationId))
   )
     throw new Error("Invalid GitHub App or content repository configuration");
   const [owner, repo] = repository.split("/");
   const app = new App({ appId: credentials.appId, privateKey: credentials.privateKey });
-  const api = () => app.getInstallationOctokit(Number(credentials.installationId));
   const missing = (e: unknown) => (e as { status?: number })?.status === 404;
+  let installation: Promise<number> | undefined;
+  const api = async () => {
+    if (credentials.installationId)
+      return app.getInstallationOctokit(Number(credentials.installationId));
+    installation ??= app.octokit.rest.apps.getRepoInstallation({ owner, repo }).then(
+      ({ data }) => data.id,
+      (error: unknown) => {
+        installation = undefined;
+        if (missing(error))
+          throw new HttpError(503, "app_not_installed", "请维护者将投稿 App 安装到此仓库");
+        throw error;
+      },
+    );
+    return app.getInstallationOctokit(await installation);
+  };
   return {
     async head(ref) {
       try {
         return (await (await api()).rest.git.getRef({ owner, repo, ref: "heads/" + ref })).data
           .object.sha;
       } catch (e) {
-        if (missing(e)) return null;
+        if (missing(e)) {
+          if (ref === branch) installation = undefined;
+          return null;
+        }
         throw e;
       }
     },

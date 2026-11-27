@@ -51,7 +51,7 @@ export const handle = createEditorHandler({
   sessionSecret: process.env.EDITOR_SESSION_SECRET!,
   githubApp: {
     appId: process.env.GITHUB_APP_ID!,
-    installationId: process.env.GITHUB_INSTALLATION_ID!,
+    installationId: process.env.GITHUB_INSTALLATION_ID,
     privateKey: process.env.GITHUB_APP_PRIVATE_KEY!,
   },
 })

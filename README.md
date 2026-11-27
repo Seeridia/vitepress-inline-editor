@@ -65,7 +65,20 @@ export default {
 
 ## 用 GitHub App 开 PR
 
-在目标内容仓库安装 GitHub App，赋予 **Contents** 和 **Pull requests** 读写权限。API 服务保存安装凭据。纯静态站点可继续使用原来的静态托管，再由反向代理把同源 `/api/editor/` 转发到这个服务。[GitHub App 安装身份](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
+在管理机运行下面的命令，将 `OWNER/REPO` 换成内容仓库。打开命令打印的本机链接，在 GitHub 确认注册后，安装时选 **Only select repositories**，勾选该仓库。组织仓库会使用组织的 App 注册页。注册清单只申请 **Contents** 和 **Pull requests** 读写权限。[GitHub App 注册清单](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+
+```sh
+pnpm exec vitepress-editor-setup OWNER/REPO
+```
+
+GitHub 回调后，命令把 App 私钥、App ID 和随机会话密钥保存在打印出的 `github.env`，文件权限为 `0600`。默认目录为 `~/.config/vitepress-inline-editor/OWNER/REPO/`，也支持 `XDG_CONFIG_HOME`。重新运行会给出已有 App 的安装链接。把这份文件作为服务端密钥配置。下面的命令适用于默认分支为 `main`、编辑范围为 `docs/guide/` 的站点。
+
+```sh
+SITE_ORIGIN=https://notes.example.org CONTENT_BRANCH=main EDITOR_PATHS='["docs/guide/**/*.md"]' \
+  pnpm exec vitepress-editor-api --env-file "$HOME/.config/vitepress-inline-editor/OWNER/REPO/github.env"
+```
+
+服务通过 App 身份向 GitHub 查询目标仓库的安装 ID。使用已有 App 时，也可以通过下表手动配置。纯静态站点可继续使用原来的静态托管，由反向代理把同源 `/api/editor/` 转发到这个服务。[GitHub App 安装身份](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 
 | 服务端环境变量 | 设置 |
 | --- | --- |
@@ -73,7 +86,7 @@ export default {
 | `EDITOR_PATHS` | JSON 数组，例如 `["docs/guide/**/*.md"]`。与站点构建的 `include` 一致。示例站默认仅开放 `playground/docs/guide.md`。 |
 | `SITE_ORIGIN` | 读者打开的站点来源，例如 `https://notes.example.org`。 |
 | `EDITOR_SESSION_SECRET` | 服务端持久保存的随机密钥，至少 32 个字符，可用 `openssl rand -hex 32` 生成。多实例共用同一密钥。 |
-| `GITHUB_APP_ID`、`GITHUB_INSTALLATION_ID` | App ID 和该 App 在目标仓库上的安装 ID。 |
+| `GITHUB_APP_ID`、`GITHUB_INSTALLATION_ID` | App ID 必填。安装 ID 默认自动查询，也可以指定。 |
 | `GITHUB_APP_PRIVATE_KEY_FILE` | 服务可读的 PEM 文件路径。也可用 `GITHUB_APP_PRIVATE_KEY` 传入完整多行 PEM。 |
 
 在已安装插件的站点项目中，用上述环境启动服务。
