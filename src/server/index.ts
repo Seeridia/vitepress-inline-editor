@@ -1,11 +1,23 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { allowedFiles, commitId } from "../shared/paths.js";
+import { contributorFrom, type Contributor } from "../shared/contributor.js";
 import type { Submission } from "../shared/types.js";
 import { gitHubRepository, type GitHubAppCredentials } from "./github.js";
 import { HttpError, type Repository } from "./repository.js";
 import { readSource, submit } from "./submission.js";
 
 export type { Repository, GitHubAppCredentials };
+export type { Contributor };
+export interface ResolvedContributor extends Contributor {
+  accountId?: string;
+}
+export interface Contribution {
+  repository: string;
+  branch: string;
+  head: string;
+  path: string;
+  contributor: ResolvedContributor;
+}
 export interface EditorServerOptions {
   repository: string;
   branch: string;
@@ -14,13 +26,18 @@ export interface EditorServerOptions {
   sessionSecret: string;
   githubApp: GitHubAppCredentials;
   authorize?: (request: Request) => boolean | Promise<boolean>;
+  recordContribution?: (entry: Contribution) => Promise<void> | void;
+  resolveContributor?: (
+    request: Request,
+    claimed: Contributor,
+  ) => Promise<ResolvedContributor> | ResolvedContributor;
 }
 
 type HandlerOptions = Omit<EditorServerOptions, "githubApp">;
 const uuid = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
 const limit = 2 * 1024 * 1024;
 
-async function submissionBody(request: Request): Promise<Submission> {
+async function submissionBody(request: Request): Promise<Submission & { contributor?: unknown }> {
   const reader = request.body?.getReader();
   if (!reader || request.headers.get("content-type")?.split(";")[0] !== "application/json") {
     throw new HttpError(415, "invalid_body", "需要 JSON 稿件");
@@ -141,6 +158,7 @@ export function createRepositoryHandler(options: HandlerOptions, store: Reposito
             headRevision: head,
             repository: options.repository,
             branch: options.branch,
+            requiresContributor: Boolean(options.recordContribution),
           },
           200,
           headers,
@@ -151,14 +169,38 @@ export function createRepositoryHandler(options: HandlerOptions, store: Reposito
       if (request.headers.get("origin") !== origin || !session)
         throw new HttpError(403, "invalid_session", "请重新打开文章建立投稿会话");
       rateLimit(session);
-      const draft = await submissionBody(request);
+      const { contributor: claimed, ...draft } = await submissionBody(request);
       if (!accepts(draft.path)) throw new HttpError(403, "forbidden_path", "文章不在可编辑范围内");
       const ref =
         "editor/" +
         sign(
           JSON.stringify([options.repository, options.branch, session, draft.submissionId]),
         ).slice(0, 40);
-      const result = await submit(store, options.branch, ref, draft);
+      let attribution;
+      const record = options.recordContribution;
+      if (record) {
+        const entered = contributorFrom(claimed);
+        if (!entered) throw new HttpError(422, "invalid_contributor", "请填写用户名和有效邮箱");
+        const resolved = options.resolveContributor
+          ? await options.resolveContributor(request, entered)
+          : entered;
+        const identity = contributorFrom(resolved);
+        if (!identity) throw new HttpError(422, "invalid_contributor", "投稿署名无效");
+        const accountId = (resolved as ResolvedContributor).accountId;
+        const contributor: ResolvedContributor = accountId ? { ...identity, accountId } : identity;
+        attribution = {
+          tag: sign(JSON.stringify([ref, contributor.name, contributor.email, accountId ?? null])),
+          record: () =>
+            record({
+              repository: options.repository,
+              branch: options.branch,
+              head: ref,
+              path: draft.path,
+              contributor,
+            }),
+        };
+      }
+      const result = await submit(store, options.branch, ref, draft, attribution);
       return json(result.body, result.status);
     } catch (e) {
       if (e instanceof HttpError)

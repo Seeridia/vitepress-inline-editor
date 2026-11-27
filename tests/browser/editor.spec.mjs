@@ -29,11 +29,23 @@ test("a reader edits one character, restores the draft and reviews the resulting
   await expect(page.locator(".vpie-remove")).toHaveText("− 请在这里修正错宇。\n");
   await expect(page.locator(".vpie-add")).toHaveText("+ 请在这里修正错字。\n");
   await page.getByRole("button", { name: "提交修改" }).click();
+  await expect(page.getByLabel("用户名")).toBeFocused();
+  await page.getByLabel("用户名").fill("投稿测试者");
+  await page.getByLabel("邮箱").fill("reader@example.test");
+  await page.getByRole("button", { name: "提交修改" }).click();
   const link = page.getByRole("link", { name: "查看本地审阅稿" });
   await expect(link).toBeVisible();
   const response = await context.request.get(await link.getAttribute("href"));
   const changed = (await response.text()).split("\n").filter((l) => /^[+-](?![+-])/.test(l));
   expect(changed).toEqual(["-请在这里修正错宇。", "+请在这里修正错字。"]);
+  await page.reload();
+  await page.getByRole("button", { name: "编辑此页" }).click();
+  await page.getByRole("button", { name: "源码", exact: true }).click();
+  await page.locator(".cm-content").press("End");
+  await page.keyboard.insertText("补");
+  await page.getByRole("button", { name: "查看改动" }).click();
+  await expect(page.getByLabel("用户名")).toHaveValue("投稿测试者");
+  await expect(page.getByLabel("邮箱")).toHaveValue("reader@example.test");
 });
 
 test("mobile source and split modes share a draft; opening or switching modes creates no changes", async ({
@@ -105,6 +117,8 @@ test("a stale draft applies its correction on top of a newer article", async ({ 
   await editable.press("Home");
   await page.keyboard.insertText("现在");
   await page.getByRole("button", { name: "查看改动" }).click();
+  await page.getByLabel("用户名").fill("读者");
+  await page.getByLabel("邮箱").fill("reader@example.test");
   await page.getByRole("button", { name: "提交修改" }).click();
   await page.getByRole("button", { name: "把我的改动应用到新版" }).click();
   await page.getByRole("button", { name: "提交修改" }).click();

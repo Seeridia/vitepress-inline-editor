@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { createRepositoryHandler } from "vitepress-inline-editor/server";
 import { localRepository } from "../playground/local-repository.mjs";
 
-async function setup(t) {
+async function setup(t, attribution = {}) {
   const dir = mkdtempSync(join(tmpdir(), "vpie-test-")),
     root = join(dir, "source");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -39,6 +39,7 @@ async function setup(t) {
   const store = localRepository(root, cache, "main");
   const origin = "http://localhost:4173";
   const options = {
+    ...attribution,
     repository: "test/note",
     branch: "main",
     include: ["note.md"],
@@ -64,6 +65,57 @@ async function setup(t) {
     );
   return { post, draft, store, root, cache, git, base, original };
 }
+test("requires valid private attribution before opening a PR and binds it to retries", async (t) => {
+  let entry;
+  let online = false;
+  const { post, draft, store, git, cache } = await setup(t, {
+    resolveContributor(_request, claimed) {
+      assert.equal(claimed.accountId, undefined);
+      return { ...claimed, accountId: "site:42" };
+    },
+    recordContribution(value) {
+      if (!online) throw Error("offline");
+      entry = value;
+    },
+  });
+  assert.equal((await post()).status, 422);
+  assert.equal((await post({ ...draft, contributor: { name: "A", email: "bad" } })).status, 422);
+  const body = {
+    ...draft,
+    contributor: { name: "  读者  ", email: "reader@example.test", accountId: "forged" },
+  };
+  let opened = 0;
+  const open = store.openReview;
+  store.openReview = (...args) => {
+    opened++;
+    return open(...args);
+  };
+  assert.equal((await post(body)).status, 503);
+  assert.equal(opened, 0);
+  online = true;
+  const first = await post(body);
+  assert.equal(first.status, 201);
+  const receipt = await first.text();
+  assert.ok(!receipt.includes(body.contributor.email));
+  assert.deepEqual(entry.contributor, {
+    name: "读者",
+    email: "reader@example.test",
+    accountId: "site:42",
+  });
+  assert.equal(entry.path, draft.path);
+  assert.ok(
+    !git("--git-dir", join(cache, "reviews.git"), "show", "-s", "--format=%B", entry.head).includes(
+      body.contributor.email,
+    ),
+  );
+  assert.equal((await post(body)).status, 200);
+  assert.equal(
+    (await post({ ...body, contributor: { ...body.contributor, email: "other@example.test" } }))
+      .status,
+    409,
+  );
+  assert.equal(opened, 1);
+});
 test("concurrent submissions produce a single-file, one-character Git commit and one review", async (t) => {
   const { post, draft, cache, git, base } = await setup(t);
   const responses = await Promise.all([post(), post()]);

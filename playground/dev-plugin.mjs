@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createRepositoryHandler } from "vitepress-inline-editor/server";
 import { localRepository } from "./local-repository.mjs";
 import { githubHandler, serveRequest } from "../bin/http.mjs";
@@ -15,6 +17,19 @@ export function playgroundApi(root, include = ["playground/docs/guide.md"]) {
     }).trim();
     const cache = join(root, "playground/.vitepress/cache/inline-editor");
     const store = live ? null : localRepository(root, cache, branch);
+    // Vite serves files from the site directory. Keep private reader profiles outside it.
+    const privateDir = join(
+      process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+      "vitepress-inline-editor",
+      "playground",
+      createHash("sha256").update(root).digest("hex").slice(0, 16),
+    );
+    if (store) mkdirSync(privateDir, { recursive: true, mode: 0o700 });
+    const credits = store && new DatabaseSync(join(privateDir, "contributors.sqlite"));
+    credits?.exec(
+      "CREATE TABLE IF NOT EXISTS contributions (head TEXT PRIMARY KEY, path TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL)",
+    );
+    server.httpServer?.once("close", () => credits?.close());
     let secret;
     if (store) {
       const file = join(cache, "session.key");
@@ -47,6 +62,13 @@ export function playgroundApi(root, include = ["playground/docs/guide.md"]) {
                   include,
                   origin,
                   sessionSecret: secret,
+                  recordContribution({ head, path, contributor }) {
+                    credits
+                      .prepare(
+                        "INSERT INTO contributions(head,path,name,email) VALUES(?,?,?,?) ON CONFLICT(head) DO NOTHING",
+                      )
+                      .run(head, path, contributor.name, contributor.email);
+                  },
                 },
                 store,
               ),

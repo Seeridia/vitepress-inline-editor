@@ -12,7 +12,10 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
   const repository = "fixture/notes";
   const origin = "https://notes.example";
   const json = (value, status = 200) => Response.json(value, { status });
-  let branch, tip, pr, additions;
+  let branch, tip, pr, additions, commitMessage, credit;
+  let creditReady = false;
+  const creditToken = randomUUID();
+  const contributor = { name: "测试读者", email: "reader@example.test" };
   let installed = false,
     lookups = 0;
   const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
@@ -23,6 +26,13 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
   t.mock.method(globalThis, "fetch", async (input, init) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
+    if (url.origin === "https://credits.example.test") {
+      assert.equal(req.method, "POST");
+      assert.equal(req.headers.get("authorization"), "Bearer " + creditToken);
+      if (!creditReady) return new Response("<html>wrong upstream</html>");
+      credit = await req.json();
+      return json({ ok: true }, 201);
+    }
     const route = req.method + " " + decodeURIComponent(url.pathname);
     if (route === "GET /repos/fixture/notes/installation") {
       lookups++;
@@ -58,6 +68,8 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
         });
       }
       const { input } = variables;
+      commitMessage = input.message.body;
+      assert.ok(!JSON.stringify(input).includes(contributor.email));
       assert.deepEqual(input.branch, { repositoryNameWithOwner: repository, branchName: branch });
       assert.equal(input.expectedHeadOid, base);
       additions = input.fileChanges.additions;
@@ -88,9 +100,12 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
       return json({ ref: data.ref, object: { sha: base } }, 201);
     }
     if (resource === "GET /git/commits/" + base) return json({ message: "Initial article" });
+    if (resource === "GET /git/commits/" + commit) return json({ message: commitMessage });
     if (resource === "POST /pulls") {
       assert.equal(tip, commit);
       const body = await req.json();
+      assert.deepEqual(credit, { repository, branch: "main", head: branch, path, contributor });
+      assert.ok(!JSON.stringify(body).includes(contributor.email));
       assert.equal(body.head, branch);
       assert.equal(body.base, "main");
       pr = {
@@ -112,7 +127,18 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
     sessionSecret: "s".repeat(40),
     githubApp: { appId: "4", privateKey },
   };
-  const handle = createEditorHandler(options);
+  const { githubHandler } = await import("../bin/http.mjs");
+  const handle = githubHandler({
+    CONTENT_REPOSITORY: repository,
+    CONTENT_BRANCH: "main",
+    EDITOR_PATHS: JSON.stringify([path]),
+    SITE_ORIGIN: origin,
+    EDITOR_SESSION_SECRET: options.sessionSecret,
+    GITHUB_APP_ID: "4",
+    GITHUB_APP_PRIVATE_KEY: privateKey,
+    EDITOR_CONTRIBUTIONS_URL: "https://credits.example.test/api/internal/editor-contributions",
+    EDITOR_CONTRIBUTIONS_TOKEN: creditToken,
+  });
   const sourceUrl = origin + "/api/editor/source?" + new URLSearchParams({ path, revision: base });
   const beforeInstall = await handle(new Request(sourceUrl));
   assert.equal(beforeInstall.status, 503);
@@ -124,7 +150,14 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
   assert.equal(read.status, 200);
   assert.equal((await read.json()).markdown, original);
   const cookie = read.headers.get("set-cookie").split(";")[0];
-  const draft = { path, submissionId: randomUUID(), baseCommit: base, baseBlob: blob, markdown };
+  const draft = {
+    path,
+    submissionId: randomUUID(),
+    baseCommit: base,
+    baseBlob: blob,
+    markdown,
+    contributor,
+  };
   const post = () =>
     handle(
       new Request(origin + "/api/editor/submissions", {
@@ -133,6 +166,9 @@ test("Octokit authenticates as an installation and submits exactly one Markdown 
         body: JSON.stringify(draft),
       }),
     );
+  assert.equal((await (await post()).json()).code, "contribution_unavailable");
+  assert.equal(pr, undefined);
+  creditReady = true;
   const created = await post();
   assert.equal(created.status, 201);
   assert.deepEqual(additions, [{ path, contents: Buffer.from(markdown).toString("base64") }]);

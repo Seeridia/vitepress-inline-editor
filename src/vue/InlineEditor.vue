@@ -3,7 +3,7 @@ import { defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch
 import { useData } from "vitepress";
 import type { PageEditorData } from "../shared/types.js";
 const Workspace = defineAsyncComponent(() => import("./Workspace.vue"));
-const props = defineProps<{ contentSelector?: string }>();
+const props = defineProps<{ contentSelector?: string; requireContributor?: boolean }>();
 const { page } = useData();
 const trigger = ref<HTMLButtonElement>();
 const opened = ref(false);
@@ -54,6 +54,7 @@ function metadata(): PageEditorData | undefined {
       :key="page.filePath"
       :meta="metadata()!"
       :article="article"
+      :require-contributor="requireContributor"
       @ready="article && (article.hidden = true)"
       @close="close"
     />

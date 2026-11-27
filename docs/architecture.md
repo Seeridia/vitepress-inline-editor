@@ -61,7 +61,7 @@ export const handle = createEditorHandler({
 
 ## 一份源码草稿，三种视图
 
-原始 Markdown 是唯一可提交的数据。草稿记录源路径、基准 commit、文件的 Git blob SHA、当前文本和待提交编号。文本改变时写入 `localStorage`，切换视图前保存，按站点、仓库、分支和路径隔离。恢复草稿时带回原基准，发现远端版本不同就展示差异。本地存储不可用时保留内存中的文本并提示读者复制草稿。
+编辑器提交原始 Markdown 作为文件内容。草稿记录源路径、基准 commit、文件的 Git blob SHA、当前文本和待提交编号。文本改变时写入 `localStorage`，切换视图前保存，按站点、仓库、分支和路径隔离。恢复草稿时带回原基准，发现远端版本不同就展示差异。本地存储不可用时保留内存中的文本并提示读者复制草稿。
 
 1. **打开文章。** 从基准提交读取完整原文。单独保留 YAML 文件头，解析正文块和可编辑文字的源码范围。偏移统一使用 JavaScript 字符串的 UTF-16 单位，保留 BOM、原始换行和末尾空行。预览可标准化换行，写回时使用原文坐标。
 2. **原位编辑。** 在同一正文栏显示编辑投影。用 mdast 的 UTF-16 偏移标记预览块和行内文字，首批开放标题和普通段落。只有当前激活的块挂载 Milkdown。普通文字按可确认的文本范围回写。文本编辑按初始序列化与原文的公共片段回写。结构变化无法映射时，只重新生成活动块。受保护的行内公式、徽章及图片携带原文切片。定位有歧义时保留整块原文，并提供源码入口。
@@ -70,10 +70,12 @@ export const handle = createEditorHandler({
 
 ## 投稿 HTTP 契约
 
+站点可按用户偏好挂载编辑器。Chemistry-Note 的「设置 → 站内编辑」默认关闭。在该站，服务端先按投稿分支私下登记署名，然后创建 PR。社区服务核实 GitHub 已合并到目标分支、该文件确实有改动，再为首页和文件提供公开用户名及投稿次数。
+
 | 请求 | 输入 | 成功响应 |
 | --- | --- | --- |
-| `GET /api/editor/source` | 查询参数 `path`、`revision`，取自页面的构建元数据。 | `200`，返回 `path`、`baseCommit`、`baseBlob`、`markdown` 及用于隔离草稿的仓库和分支标识。 |
-| `POST /api/editor/submissions` | JSON 字段 `submissionId`、`path`、`baseCommit`、`baseBlob`、`markdown`。文本为完整单文件草稿。 | 首次创建返回 `201`，重试找回返回 `200`，均含 PR 编号、URL 和状态。没有文本变化时返回 `200 unchanged`。 |
+| `GET /api/editor/source` | 查询参数 `path`、`revision`，取自页面的构建元数据。 | `200`，返回 `path`、`baseCommit`、`baseBlob`、`markdown`、仓库、分支和署名要求 `requiresContributor`。 |
+| `POST /api/editor/submissions` | JSON 字段 `submissionId`、`path`、`baseCommit`、`baseBlob`、`markdown`。文本为完整单文件草稿。服务要求署名时，另传 `contributor: { name, email }`，缺失或无效返回 `422`。 | 首次创建返回 `201`，重试找回返回 `200`，均含 PR 编号、URL 和状态。没有文本变化时返回 `200 unchanged`。 |
 
 浏览器在首次点击提交时生成随机 `submissionId`，把它和本次文本快照一起保存。网络失败可用相同编号重试，修改稿件后重新送审则分配新编号。读取须匹配服务端的文章范围，修订须属于配置的目标分支历史。提交只接受已支持的安全 Markdown 改动，改变受保护片段或新增可执行模板返回 `422` 并提示保留这些受保护源码。匿名投稿使用站点签名会话，校验请求来源并限频。站点可用自己的身份验证替换匿名策略。GitHub 安装令牌和私钥只存在服务端。[安装身份](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
 

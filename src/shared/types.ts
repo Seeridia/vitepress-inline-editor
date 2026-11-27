@@ -5,6 +5,7 @@ export interface PageEditorData {
 }
 
 export interface SourceFile {
+  requiresContributor?: boolean;
   headRevision?: string;
   path: string;
   baseCommit: string;

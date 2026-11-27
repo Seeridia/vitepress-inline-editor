@@ -30,7 +30,7 @@ pnpm run build
 pnpm pack --pack-destination /tmp
 
 # 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.0.tgz
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.1.tgz
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
@@ -98,6 +98,12 @@ pnpm exec vitepress-editor-api
 默认监听 `127.0.0.1:8787`，通过 `HOST` 和 `PORT` 配置。也可把 `createEditorHandler(options)` 接到现有 Node 服务或函数。它接受标准 `Request` 并返回 `Response`，`authorize(request)` 可对接站点已有登录体系。公开笔记使用签名投稿会话，服务端独立检查文件范围、版本、受保护语法和 256 KiB 的单篇上限。投稿分支和 PR 位于配置的仓库，合并由维护者决定。
 
 同一投稿会话内，网络重试会找回已经创建的稿件。同一篇文章被更新时，编辑器保留本地草稿。互不重叠且能干净应用的改动可移到新版，有重叠则由读者对照后再提交。
+
+### 投稿署名
+
+为命令行服务同时配置 `EDITOR_CONTRIBUTIONS_URL` 和 `EDITOR_CONTRIBUTIONS_TOKEN` 后，读者在「查看改动」中填写用户名、邮箱。下次投稿会从同一站点的浏览器本地存储预填。服务端在开 PR 前，以 Bearer 凭据向该私有地址 POST 仓库、目标分支、投稿分支、源文件路径及署名。接收端按投稿分支幂等保存，成功后返回 2xx 和 `{"ok":true}`。GitHub 上的提交和 PR 只包含稿件数据。公开署名由接收端核实合并后生成。
+
+自行集成时可传入 `createEditorHandler({ ..., recordContribution, resolveContributor })`。`recordContribution(entry)` 负责持久化，失败会阻止开 PR。`resolveContributor(request, claimed)` 是可选的服务端账号接入口，可从已认证的会话返回用户名、邮箱及稳定的 `accountId`。未接账号系统时使用读者自填的署名。宿主可通过 `<InlineEditor require-contributor />` 要求后端支持署名，通过自己的设置项决定是否挂载编辑器。
 
 ## 验证
 

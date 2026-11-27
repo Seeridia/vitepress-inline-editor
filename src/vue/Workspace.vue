@@ -13,9 +13,14 @@ import { applyPatch, createPatch, diffLines } from "diff";
 import { readAssets, renderArticle } from "./preview";
 import VisualEditor from "./VisualEditor.vue";
 import type { PageEditorData, Review, SourceFile } from "../shared/types.js";
+import { contributorFrom } from "../shared/contributor.js";
 
 const SourceEditor = defineAsyncComponent(() => import("./SourceEditor.vue"));
-const props = defineProps<{ meta: PageEditorData; article: HTMLElement | null }>();
+const props = defineProps<{
+  meta: PageEditorData;
+  article: HTMLElement | null;
+  requireContributor?: boolean;
+}>();
 const emit = defineEmits<{ ready: []; close: [] }>();
 type Mode = "visual" | "source" | "split";
 const modes: { id: Mode; label: string }[] = [
@@ -36,6 +41,10 @@ const latest = shallowRef<SourceFile>(),
 const visual = shallowRef<InstanceType<typeof VisualEditor>>(),
   heading = ref<HTMLElement>();
 const assets = readAssets(props.article);
+const needsContributor = ref(false);
+const username = ref("");
+const email = ref("");
+const profileKey = "vpie.contributor";
 const abort = new AbortController();
 let key = "",
   requestId = "",
@@ -109,6 +118,20 @@ async function load() {
   try {
     const file = await getSource(props.meta.revision);
     if (abort.signal.aborted) return;
+    needsContributor.value = Boolean(file.requiresContributor);
+    if (props.requireContributor && !needsContributor.value)
+      throw new Error("站点尚未接通投稿署名服务。");
+    if (needsContributor.value) {
+      try {
+        const saved = contributorFrom(JSON.parse(localStorage.getItem(profileKey) ?? "null"));
+        if (saved) {
+          username.value = saved.name;
+          email.value = saved.email;
+        }
+      } catch {
+        /* Readers can still submit when browser storage is unavailable. */
+      }
+    }
     let initial = file,
       text = file.markdown;
     key = "vpie:" + JSON.stringify([file.repository, file.branch, file.path]);
@@ -164,6 +187,20 @@ function inspect() {
 }
 async function submit() {
   if (!source.value || submitting.value) return;
+  const contributor = needsContributor.value
+    ? contributorFrom({ name: username.value, email: email.value })
+    : undefined;
+  if (contributor === null) {
+    error.value = "请填写用户名和有效邮箱。";
+    return;
+  }
+  if (contributor) {
+    try {
+      localStorage.setItem(profileKey, JSON.stringify(contributor));
+    } catch {
+      /* Saving the profile locally is optional. */
+    }
+  }
   flush();
   submitting.value = true;
   error.value = "";
@@ -184,6 +221,7 @@ async function submit() {
         baseCommit,
         baseBlob,
         markdown: requestText,
+        contributor,
       }),
       signal: abort.signal,
     });
@@ -296,21 +334,31 @@ onBeforeUnmount(() => {
             {{ rebased === false ? "采用新版基准，保留当前草稿" : "把我的改动应用到新版" }}
           </button>
         </template>
-        <div v-if="checking" class="vpie-review">
+        <form v-if="checking" class="vpie-review" @submit.prevent="submit">
           <h3>本次改动</h3>
           <pre
             class="vpie-diff"
           ><span v-for="(part,i) in changes" :key="i" :class="part.added?'vpie-add':'vpie-remove'">{{part.value.split(/(?<=\n)/).map(line=>(part.added?'+ ':'− ')+line).join('')}}</span></pre>
+          <fieldset v-if="needsContributor" class="vpie-byline">
+            <legend>投稿署名</legend>
+            <label
+              >用户名<input v-model="username" required maxlength="80" autocomplete="nickname"
+            /></label>
+            <label
+              >邮箱<input
+                v-model="email"
+                required
+                maxlength="254"
+                type="email"
+                autocomplete="email"
+            /></label>
+            <p>合并后公开显示用户名。邮箱用于归集投稿，署名信息会记在此浏览器中。</p>
+          </fieldset>
           <button type="button" @click="checking = false">继续编辑</button>
-          <button
-            type="button"
-            class="vpie-primary"
-            :disabled="!changed || !!latest"
-            @click="submit"
-          >
+          <button type="submit" class="vpie-primary" :disabled="!changed || !!latest">
             {{ submitting ? "正在提交…" : "提交修改" }}
           </button>
-        </div>
+        </form>
         <div v-else-if="mode === 'visual'">
           <p class="vpie-hint">点选标题或正文开始修改。</p>
           <VisualEditor ref="visual" v-model="draft" :assets="assets" @error="error = $event" />

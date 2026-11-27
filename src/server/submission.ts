@@ -17,10 +17,16 @@ export async function readSource(
   return { head, file };
 }
 
-export async function submit(store: Repository, branch: string, ref: string, draft: Submission) {
-  const digest = createHash("sha256")
-    .update(JSON.stringify([draft.path, draft.baseCommit, draft.baseBlob, draft.markdown]))
-    .digest("hex");
+export async function submit(
+  store: Repository,
+  branch: string,
+  ref: string,
+  draft: Submission,
+  attribution?: { tag: string; record: () => Promise<void> | void },
+) {
+  const fields = [draft.path, draft.baseCommit, draft.baseBlob, draft.markdown];
+  if (attribution) fields.push(attribution.tag);
+  const digest = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
   const collision = () => new HttpError(409, "id_reused", "这次提交的内容与已有稿件不同");
   const existing = async () => {
     const pr = await store.review(ref);
@@ -74,6 +80,19 @@ export async function submit(store: Repository, branch: string, ref: string, dra
         if (!winner || winner === tip) throw e;
         if (!(await store.message(winner)).endsWith(marker)) throw collision();
       }
+    }
+  }
+  // The private attribution must be durable before a PR can be opened (or merged).
+  // The head is stable across retries, including a lost create-PR response.
+  if (attribution) {
+    try {
+      await attribution.record();
+    } catch {
+      throw new HttpError(
+        503,
+        "contribution_unavailable",
+        "暂时无法保存投稿署名，请稍后用同一份草稿重试",
+      );
     }
   }
   try {
