@@ -108,7 +108,9 @@ pnpm run test:browser
 pnpm run playground:build
 ```
 
-本机已有 Chrome 时，可用 `PLAYWRIGHT_CHANNEL=chrome pnpm run test:browser`。实际安装检查覆盖 VitePress 1.6.4 默认主题与 Chemistry-Note 2.0.0-alpha.21 的隔离副本。《电解池》的单字修订已通过 Git 文件的逐字节比对。GitHub 适配器用真实 Octokit 和本地 HTTP 测试替身验证了安装令牌、投稿分支、单文件提交和 PR 请求。线上验收仍需已安装 App 的目标仓库。
+本机已有 Chrome 时，可用 `PLAYWRIGHT_CHANNEL=chrome pnpm run test:browser`。实际安装检查覆盖 VitePress 1.6.4 默认主题与 Chemistry-Note 2.0.0-alpha.21 的隔离副本。GitHub 适配器的自动化测试使用 Octokit 和本地 HTTP 测试替身，覆盖安装令牌、投稿分支、单文件提交和 PR 请求。
+
+在 Chemistry-Note 的本机试点页，用 Milkdown 将《电解池》里的 `PH 的变化` 改为 `pH 的变化`，点击「提交修改」后，页面显示了站点 GitHub App 创建的 PR 链接。从 GitHub 读回整篇 5,752 字节的 Markdown，与基准逐字节比较，只有这一个字母发生了变化。[查看试点 PR #205](https://github.com/AnyayayPlus/Chemistry-Note/pull/205)
 
 架构、开源项目比较和分阶段验收记录分别保存在以下文档。
 

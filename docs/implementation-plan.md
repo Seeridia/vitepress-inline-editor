@@ -24,7 +24,7 @@ description: "一篇试点笔记"
 <img src="./images/example.svg" width="160" alt="&keep-color">
 ```
 
-验收时，从 PR 读取实际文件，与基准源文件仅替换这一个字的结果做字节比较。该 PR 只包含 `playground/docs/guide.md`。读者从打开文章到收到回执，全程使用站点界面。记录基准提交、PR 链接和文件差异以便维护者复核。
+验收时，从审阅稿读取实际文件，与基准源文件仅替换一个字的结果做字节比较。本地示例只修改 `playground/docs/guide.md`，GitHub 试点只修改 Chemistry-Note 的《电解池》。从打开文章到收到回执，全程使用站点界面。记录基准提交、PR 链接和文件差异以便维护者复核。
 
 ## M2 · 三种编辑视图覆盖同一份草稿
 
@@ -60,6 +60,9 @@ description: "一篇试点笔记"
 | 自动化回归 | 浏览器覆盖三种模式、活动段落刷新恢复、中文组合输入、窄屏、撤销、版本冲突和变更审阅。Node 测试覆盖重复请求、回包丢失、版本更新、受保护源码以及 Octokit 向 GitHub API 发出的实际请求格式。 |
 | GitHub App 准备与试投 | 在最新试点基准 `08fbeba` 的隔离副本中，从冷启动的开发服务器打开《电解池》，通过 Milkdown 把 `PH 的变化` 改为 `pH 的变化`。本地审阅分支与预期文件逐字节一致。维护者可用 `vitepress-editor-setup OWNER/REPO` 注册私有 App，服务按目标仓库查询安装 ID。 |
 | GitHub 组织注册入口 | 已向 GitHub 提交试点仓库的注册清单。省略未使用的 webhook 配置后，GitHub 接受清单并返回 `302`，进入 App 注册确认流程。 |
-| 待线上验证 | 完成组织注册并将 App 安装到试点仓库后，在《电解池》提交第一份真实 PR，记录链接和文件差异，再请一位首次参与的读者试用。当前的 Git 稿件在本机生成。 |
+| 首份真实 GitHub PR | 在 Chemistry-Note 本机试点页用 Milkdown 改字并点击「提交修改」，页面返回 PR #205。作者为 `anyayayplus-chemistry-note-editor[bot]`，目标为 `master`。投稿提交 `f562dbc` 的父提交为 `08fbeba`。[查看 PR](https://github.com/AnyayayPlus/Chemistry-Note/pull/205) |
+| 线上文件比对 | PR 仅修改 `08 化学反应能量与速率/05 电解池.md` 第 76 行的 `PH 的变化` 为 `pH 的变化`。从 GitHub 读回文件，两版均为 5,752 字节，只有 `P` → `p` 一个字节不同。[查看文件差异](https://github.com/AnyayayPlus/Chemistry-Note/pull/205/files) |
+| 内容仓库 CI | PR #205 触发了 `Project Checks` 工作流，项目检查和站点构建均通过。[查看 GitHub Actions 记录](https://github.com/AnyayayPlus/Chemistry-Note/actions/runs/46053490967) |
+| 待读者试用 | 邀请一位首次参与的读者，从打开文章独立操作到收到 PR 回执，记录需要帮助的步骤。 |
 
 依赖比较和早期实验见[技术选型与验证记录](technology.md)。新图片上传与存储待首版试用后单独安排。
