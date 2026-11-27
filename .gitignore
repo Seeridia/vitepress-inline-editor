@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vitepress/cache/
+**/.vitepress/cache/
+**/.vitepress/dist/
+test-results/
+playwright-report/
+*.tgz
+.env
+.env.local

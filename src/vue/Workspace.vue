@@ -1,0 +1,330 @@
+<script setup lang="ts">
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
+import { applyPatch, createPatch, diffLines } from "diff";
+import { readAssets, renderArticle } from "./preview";
+import VisualEditor from "./VisualEditor.vue";
+import type { PageEditorData, Review, SourceFile } from "../shared/types.js";
+
+const SourceEditor = defineAsyncComponent(() => import("./SourceEditor.vue"));
+const props = defineProps<{ meta: PageEditorData; article: HTMLElement | null }>();
+const emit = defineEmits<{ ready: []; close: [] }>();
+type Mode = "visual" | "source" | "split";
+const modes: { id: Mode; label: string }[] = [
+  { id: "visual", label: "可视化" },
+  { id: "source", label: "源码" },
+  { id: "split", label: "分屏预览" },
+];
+const mode = ref<Mode>("visual"),
+  source = shallowRef<SourceFile>(),
+  draft = ref(""),
+  error = ref(""),
+  notice = ref("");
+const latest = shallowRef<SourceFile>(),
+  review = shallowRef<Review>(),
+  pending = ref(false),
+  submitting = ref(false),
+  checking = ref(false);
+const visual = shallowRef<InstanceType<typeof VisualEditor>>(),
+  heading = ref<HTMLElement>();
+const assets = readAssets(props.article);
+const abort = new AbortController();
+let key = "",
+  requestId = "",
+  requestText = "";
+let composing = false;
+let pendingAction: (() => void) | undefined;
+function afterInput(action: () => void) {
+  if (composing) pendingAction = action;
+  else action();
+}
+function compositionEnd() {
+  composing = false;
+  const action = pendingAction;
+  pendingAction = undefined;
+  // Browsers dispatch the final input transaction after compositionend.
+  if (action)
+    setTimeout(() => {
+      if (!abort.signal.aborted) action();
+    }, 0);
+}
+const preview = computed(() =>
+  mode.value === "split" ? renderArticle(draft.value, assets, false) : "",
+);
+const changed = computed(() => source.value && source.value.markdown !== draft.value);
+const changes = computed(() =>
+  checking.value && source.value
+    ? diffLines(source.value.markdown, draft.value).filter((part) => part.added || part.removed)
+    : [],
+);
+const rebased = computed(() => {
+  if (!latest.value || !source.value) return false;
+  const patch = createPatch(source.value.path, source.value.markdown, draft.value);
+  return applyPatch(latest.value.markdown, patch, { fuzzFactor: 0 });
+});
+function persist() {
+  if (!key || !source.value) return;
+  try {
+    if (!changed.value && !requestId) localStorage.removeItem(key);
+    else
+      localStorage.setItem(
+        key,
+        JSON.stringify({ source: source.value, draft: draft.value, requestId, requestText }),
+      );
+  } catch {
+    notice.value = "浏览器无法保存草稿，关闭前请复制文本。";
+  }
+}
+watch(
+  draft,
+  () => {
+    persist();
+  },
+  { flush: "sync" },
+);
+function flush() {
+  visual.value?.finish();
+  persist();
+}
+async function getSource(revision: string): Promise<SourceFile> {
+  const query = new URLSearchParams({ path: props.meta.path, revision });
+  const response = await fetch(props.meta.apiBase + "source?" + query, {
+    credentials: "same-origin",
+    signal: abort.signal,
+  });
+  if (!response.ok) throw new Error((await response.json()).message ?? "文章读取失败");
+  return response.json();
+}
+async function load() {
+  error.value = "";
+  pending.value = true;
+  try {
+    const file = await getSource(props.meta.revision);
+    if (abort.signal.aborted) return;
+    let initial = file,
+      text = file.markdown;
+    key = "vpie:" + JSON.stringify([file.repository, file.branch, file.path]);
+    try {
+      const data = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (
+        data?.source?.path === file.path &&
+        typeof data.draft === "string" &&
+        typeof data.source.markdown === "string"
+      ) {
+        initial = data.source;
+        text = data.draft;
+        requestId = data.requestId ?? "";
+        requestText = data.requestText ?? "";
+        notice.value = "已恢复浏览器中的草稿。";
+        if (initial.baseBlob !== file.baseBlob) {
+          const current =
+            file.headRevision && file.headRevision !== file.baseCommit
+              ? await getSource(file.headRevision)
+              : file;
+          if (initial.baseBlob !== current.baseBlob) latest.value = current;
+        }
+      }
+    } catch {
+      /* Storage is optional. */
+    }
+    source.value = initial;
+    draft.value = text;
+    emit("ready");
+    await nextTick();
+    heading.value?.focus({ preventScroll: true });
+  } catch (e) {
+    if (!abort.signal.aborted) error.value = e instanceof Error ? e.message : "读取失败";
+  } finally {
+    pending.value = false;
+  }
+}
+function choose(next: Mode) {
+  if (mode.value !== next) {
+    flush();
+    mode.value = next;
+    checking.value = false;
+  }
+}
+function close() {
+  flush();
+  emit("close");
+}
+function inspect() {
+  flush();
+  checking.value = true;
+  error.value = "";
+}
+async function submit() {
+  if (!source.value || submitting.value) return;
+  flush();
+  submitting.value = true;
+  error.value = "";
+  if (!requestId || requestText !== draft.value) {
+    requestId = crypto.randomUUID();
+    requestText = draft.value;
+  }
+  persist();
+  try {
+    const { path, baseCommit, baseBlob } = source.value;
+    const response = await fetch(props.meta.apiBase + "submissions", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        submissionId: requestId,
+        path,
+        baseCommit,
+        baseBlob,
+        markdown: requestText,
+      }),
+      signal: abort.signal,
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (result.code === "stale_source" && result.latestRevision)
+        latest.value = await getSource(result.latestRevision);
+      throw new Error(result.message ?? "提交失败，请重试");
+    }
+    review.value = result.review;
+    notice.value = review.value ? "已提交，等待审阅。" : "没有需要提交的改动。";
+    checking.value = false;
+    requestId = "";
+    requestText = "";
+    source.value = { ...source.value, markdown: draft.value };
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  } catch (e) {
+    if (!abort.signal.aborted) error.value = e instanceof Error ? e.message : "提交未完成，请重试";
+  } finally {
+    submitting.value = false;
+  }
+}
+function useLatest() {
+  if (!latest.value) return;
+  flush();
+  const merged = rebased.value;
+  source.value = latest.value;
+  latest.value = undefined;
+  requestId = "";
+  requestText = "";
+  error.value = "";
+  if (merged !== false) draft.value = merged;
+  notice.value = "已采用新版基准，请核对草稿差异再提交。";
+  persist();
+  checking.value = true;
+}
+function unload() {
+  flush();
+}
+onMounted(() => {
+  void load();
+  window.addEventListener("pagehide", unload);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", unload);
+  flush();
+  abort.abort();
+});
+</script>
+<template>
+  <section
+    class="vpie-workspace"
+    aria-label="编辑文章"
+    @compositionstart.capture="composing = true"
+    @compositionend.capture="compositionEnd"
+  >
+    <header class="vpie-header">
+      <h2 ref="heading" tabindex="-1">编辑此页</h2>
+      <button type="button" :disabled="submitting" @click="afterInput(close)">
+        {{ review ? "返回文章" : "关闭编辑" }}
+      </button>
+    </header>
+    <p v-if="pending" role="status">正在读取原文…</p>
+    <p v-if="error" role="alert" class="vpie-error">
+      {{ error }} <button v-if="!source" type="button" @click="load">重试</button>
+    </p>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <template v-if="review">
+      <a :href="review.url" target="_blank" rel="noopener"
+        >{{ review.provider === "local" ? "查看本地审阅稿" : "查看 PR #" + review.number }} ↗</a
+      >
+    </template>
+    <template v-else-if="source">
+      <fieldset :disabled="submitting" class="vpie-fieldset">
+        <div class="vpie-bar">
+          <div role="group" aria-label="编辑视图" class="vpie-modes">
+            <button
+              v-for="item in modes"
+              :key="item.id"
+              type="button"
+              :aria-pressed="mode === item.id"
+              @click="afterInput(() => choose(item.id))"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+          <button
+            class="vpie-primary"
+            type="button"
+            :disabled="!changed || submitting"
+            @click="afterInput(inspect)"
+          >
+            查看改动
+          </button>
+        </div>
+        <template v-if="latest">
+          <details open>
+            <summary>新版原文与当前草稿</summary>
+            <pre class="vpie-diff">{{
+              diffLines(latest.markdown, draft)
+                .filter((p) => p.added || p.removed)
+                .map((p) => (p.added ? "+ " : "− ") + p.value)
+                .join("")
+            }}</pre>
+          </details>
+          <p v-if="rebased === false">两版改动有重叠，请编辑草稿，并核对上方的全部差异。</p>
+          <button type="button" @click="useLatest">
+            {{ rebased === false ? "采用新版基准，保留当前草稿" : "把我的改动应用到新版" }}
+          </button>
+        </template>
+        <div v-if="checking" class="vpie-review">
+          <h3>本次改动</h3>
+          <pre
+            class="vpie-diff"
+          ><span v-for="(part,i) in changes" :key="i" :class="part.added?'vpie-add':'vpie-remove'">{{part.value.split(/(?<=\n)/).map(line=>(part.added?'+ ':'− ')+line).join('')}}</span></pre>
+          <button type="button" @click="checking = false">继续编辑</button>
+          <button
+            type="button"
+            class="vpie-primary"
+            :disabled="!changed || !!latest"
+            @click="submit"
+          >
+            {{ submitting ? "正在提交…" : "提交修改" }}
+          </button>
+        </div>
+        <div v-else-if="mode === 'visual'">
+          <p class="vpie-hint">点选标题或正文开始修改。</p>
+          <VisualEditor ref="visual" v-model="draft" :assets="assets" @error="error = $event" />
+        </div>
+        <div v-else :class="{ 'vpie-split': mode === 'split' }">
+          <SourceEditor v-model="draft" />
+          <div
+            v-if="mode === 'split'"
+            class="vp-doc vpie-preview"
+            aria-label="实时预览"
+            v-html="preview"
+          />
+        </div>
+      </fieldset>
+    </template>
+  </section>
+</template>

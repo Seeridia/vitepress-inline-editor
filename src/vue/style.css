@@ -1,0 +1,176 @@
+.vpie-entry {
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base, system-ui);
+}
+.vpie-entry button {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.vpie-entry button:focus-visible,
+.vpie-entry [data-vpie-range]:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+.vpie-entry button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.vpie-entry .vpie-trigger {
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  margin: 4px 0 18px;
+}
+.vpie-workspace {
+  padding: 12px 0 24px;
+  min-width: 0;
+}
+.vpie-header,
+.vpie-bar,
+.vpie-format {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vpie-header,
+.vpie-bar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.vpie-header h2 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.vpie-entry .vpie-fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.vpie-bar,
+.vpie-review,
+.vpie-format {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  padding: 5px;
+}
+.vpie-modes {
+  display: flex;
+  gap: 2px;
+}
+.vpie-modes [aria-pressed="true"] {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+}
+.vpie-entry .vpie-primary {
+  background: var(--vp-c-brand-3);
+  color: var(--vp-c-white, #fff);
+}
+.vpie-hint,
+.vpie-workspace [role="status"] {
+  color: var(--vp-c-text-2);
+  font-size: 14px;
+  margin: 8px 0;
+}
+.vpie-error {
+  color: var(--vp-c-danger-1);
+  margin: 12px 0;
+}
+.vpie-projection [data-vpie-range] {
+  cursor: text;
+  border-radius: 3px;
+}
+.vpie-projection [data-vpie-range]:hover {
+  outline: 1px dashed var(--vp-c-brand-2);
+  outline-offset: 2px;
+}
+.vpie-projection [hidden] {
+  display: none !important;
+}
+.vpie-rich {
+  padding: 4px 0;
+}
+.vpie-rich .ProseMirror {
+  outline: 1px solid var(--vp-c-brand-2);
+  border-radius: 6px;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  min-height: 2em;
+}
+.vpie-rich .ProseMirror p {
+  margin: 4px 0;
+}
+.vpie-format {
+  width: fit-content;
+  margin-bottom: 5px;
+  background: var(--vp-c-bg-soft);
+}
+.vpie-entry .vpie-format button {
+  font-size: 13px;
+}
+.vpie-source,
+.vpie-preview,
+.vpie-diff {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  min-width: 0;
+  padding: 8px;
+  overflow: auto;
+}
+.vpie-source .cm-editor {
+  min-height: 18rem;
+  font-size: 14px;
+}
+.vpie-source .cm-scroller,
+.vpie-diff {
+  font-family: var(--vp-font-family-mono, monospace);
+}
+.vpie-source .cm-gutters {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  border: 0;
+}
+.vpie-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.vpie-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  background: var(--vp-c-bg-soft);
+}
+.vpie-review {
+  padding: 12px;
+}
+.vpie-review h3 {
+  font-weight: 600;
+}
+.vpie-add {
+  color: var(--vp-c-green-1, #187347);
+}
+.vpie-remove {
+  color: var(--vp-c-red-1, #b33843);
+}
+.vpie-workspace a {
+  color: var(--vp-c-brand-1);
+  text-decoration: underline;
+}
+.vpie-projection img,
+.vpie-preview img {
+  max-width: 100%;
+}
+@media (max-width: 650px) {
+  .vpie-split {
+    grid-template-columns: 1fr;
+  }
+  .vpie-source .cm-editor {
+    min-height: 12rem;
+  }
+  .vpie-preview {
+    max-height: 45vh;
+  }
+}

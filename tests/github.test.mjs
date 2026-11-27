@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import test from "node:test";
+
+test("Octokit authenticates as an installation and submits exactly one Markdown file to an App-owned PR", async (t) => {
+  const base = "a".repeat(40),
+    blob = "b".repeat(40),
+    commit = "c".repeat(40);
+  const original = "\uFEFF正文。\r\n";
+  const path = "笔记/一.md";
+  const markdown = original.replace("正", "全");
+  const repository = "fixture/notes";
+  const origin = "https://notes.example";
+  const json = (value, status = 200) => Response.json(value, { status });
+  let branch, tip, pr, additions;
+  const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
+    type: "pkcs8",
+    format: "pem",
+  });
+  // Import Octokit only after installing the HTTP fixture so every SDK request stays local.
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    const route = req.method + " " + decodeURIComponent(url.pathname);
+    if (route === "POST /app/installations/7/access_tokens") {
+      assert.match(req.headers.get("authorization"), /^bearer [^.]+\.[^.]+\.[^.]+$/i);
+      return json(
+        {
+          token: "installation-token",
+          expires_at: new Date(Date.now() + 3600000).toISOString(),
+          permissions: { contents: "write", pull_requests: "write" },
+        },
+        201,
+      );
+    }
+    assert.match(req.headers.get("authorization"), /installation-token$/);
+    if (route === "POST /graphql") {
+      const { query, variables } = await req.json();
+      if (query.includes("... on Tree")) {
+        assert.deepEqual(variables, { owner: "fixture", repo: "notes", directory: base + ":笔记" });
+        return json({
+          data: {
+            repository: {
+              object: {
+                entries: [
+                  { name: "一.md", mode: 0o100644, oid: blob, size: Buffer.byteLength(original) },
+                ],
+              },
+            },
+          },
+        });
+      }
+      const { input } = variables;
+      assert.deepEqual(input.branch, { repositoryNameWithOwner: repository, branchName: branch });
+      assert.equal(input.expectedHeadOid, base);
+      additions = input.fileChanges.additions;
+      tip = commit;
+      return json({ data: { createCommitOnBranch: { commit: { oid: commit } } } });
+    }
+    const resource = route.replace("/repos/" + repository, "");
+    if (resource === "GET /git/ref/heads/main") return json({ object: { sha: base } });
+    if (resource === "GET /git/blobs/" + blob)
+      return json({
+        sha: blob,
+        encoding: "base64",
+        content: Buffer.from(original).toString("base64"),
+      });
+    if (resource === "GET /pulls") {
+      assert.equal(url.searchParams.get("state"), "all");
+      assert.equal(url.searchParams.get("base"), "main");
+      return json(pr ? [pr] : []);
+    }
+    if (resource.startsWith("GET /git/ref/heads/editor/"))
+      return tip ? json({ object: { sha: tip } }) : json({ message: "Not Found" }, 404);
+    if (resource === "POST /git/refs") {
+      const data = await req.json();
+      assert.equal(data.sha, base);
+      assert.match(data.ref, /^refs\/heads\/editor\/[a-f0-9]{40}$/);
+      branch = data.ref.slice("refs/heads/".length);
+      tip = base;
+      return json({ ref: data.ref, object: { sha: base } }, 201);
+    }
+    if (resource === "GET /git/commits/" + base) return json({ message: "Initial article" });
+    if (resource === "POST /pulls") {
+      assert.equal(tip, commit);
+      const body = await req.json();
+      assert.equal(body.head, branch);
+      assert.equal(body.base, "main");
+      pr = {
+        body: body.body,
+        number: 3,
+        state: "open",
+        html_url: "https://github.example/fixture/notes/pull/3",
+      };
+      return json(pr, 201);
+    }
+    throw Error("Unexpected Octokit request " + resource);
+  });
+  const { createEditorHandler } = await import("vitepress-inline-editor/server");
+  const handle = createEditorHandler({
+    repository,
+    branch: "main",
+    include: [path],
+    origin,
+    sessionSecret: "s".repeat(40),
+    githubApp: { appId: "4", installationId: "7", privateKey },
+  });
+  const read = await handle(
+    new Request(origin + "/api/editor/source?" + new URLSearchParams({ path, revision: base })),
+  );
+  assert.equal(read.status, 200);
+  assert.equal((await read.json()).markdown, original);
+  const cookie = read.headers.get("set-cookie").split(";")[0];
+  const draft = { path, submissionId: randomUUID(), baseCommit: base, baseBlob: blob, markdown };
+  const post = () =>
+    handle(
+      new Request(origin + "/api/editor/submissions", {
+        method: "POST",
+        headers: { origin, cookie, "content-type": "application/json" },
+        body: JSON.stringify(draft),
+      }),
+    );
+  const created = await post();
+  assert.equal(created.status, 201);
+  assert.deepEqual(additions, [{ path, contents: Buffer.from(markdown).toString("base64") }]);
+  assert.deepEqual((await created.json()).review, {
+    provider: "github",
+    state: "open",
+    number: 3,
+    url: pr.html_url,
+  });
+  pr.state = "closed";
+  const retried = await post();
+  assert.equal(retried.status, 200);
+  assert.equal((await retried.json()).review.state, "closed");
+});

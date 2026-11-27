@@ -1,24 +1,104 @@
 # vitepress-inline-editor
 
-让读者直接在 VitePress 文章里改字，再把修改作为 GitHub Pull Request（PR）交给维护者。读者打开「编辑此页」即可写，提交后在原页看到结果，可以没有 GitHub 账号。
+读者在 VitePress 文章里点「编辑此页」，选中正文就能用 Milkdown 修改。点「查看改动」核对差异，再点「提交修改」，由站点的 GitHub App 开分支和 Pull Request（PR）。读者可以没有 GitHub 账号。维护者沿用内容仓库的审阅和发布流程。
 
-## 首版范围
+## 本地体验
 
-| 读者操作 | 预期行为 |
+在本仓库使用 Node 24 和 pnpm 12.14.0。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev --port 5173
+```
+
+打开示例文章，把「请在这里修正错宇。」中的「宇」改成「字」。可以直接刷新并重新打开编辑器，或在「可视化」「源码」「分屏预览」间切换。提交后点「查看本地审阅稿」，可以看到该次真实 Git 提交的差异。示例使用独立的裸仓库，保存在 `playground/.vitepress/cache/inline-editor/`。[打开示例文章](http://127.0.0.1:5173/guide)
+
+| 读者需要做什么 | 首版支持 |
 | --- | --- |
-| 点正文里的标题或段落 | 默认进入 Milkdown 富文本编辑，保留文章里的上下文。 |
-| 切到「源码」或「源码＋预览」 | 两种视图编辑同一份 Markdown 草稿，分屏时右侧实时预览。刷新后可以恢复草稿。 |
-| 点「提交修改」 | 网站代建投稿分支和 PR。一次投稿修改一篇已有文章，维护者审阅后合并。 |
-| 编辑带有图片的文章 | 预览已有图片，保留原始路径、alt 和 HTML 属性。有现成地址时可以在源码中写图片引用。文件上传、存储与图片目录配置安排在后续版本。 |
+| 纠正正文或标题 | 默认原位编辑。普通块使用 Milkdown，可加粗、斜体、撤销。混排块仅开放有准确源码位置的文字。 |
+| 编辑 Markdown | 源码和分屏共用 CodeMirror，桌面左右并排，窄屏上下排列。草稿存放在当前浏览器。 |
+| 查看图片、徽章与化学公式 | 优先复用已构建页面的图片地址和 MathJax 输出。已有资源跟随原文保留。可在源码中添加 HTTPS 图片引用。文件上传和存储留待后续版本。 |
+| 修改含扩展语法的文章 | YAML 文件头、组件、公式和代码等受保护。预览支持普通 Markdown、提示引用、徽章、图片和公式，未知 HTML 或 Vue 片段显示源码。站点自定义插件的最终效果以宿主构建为准。 |
 
-## 仓库与站点
+## 接入另一个站点
 
-通用插件在本仓库独立维护。内容留在各自的站点仓库，读者在原页编辑。站长把 GitHub App 提交接口挂到站点的同源路径，私钥由服务端保管。计划在本仓库内提供默认主题示例，Chemistry-Note 是第一个外部试点。
+先在插件仓库构建并打包，再在目标站点安装同一个文件。
 
-## 工程设计
+```sh
+# 插件仓库
+pnpm run build
+pnpm pack --pack-destination /tmp
 
-- [架构与接口](docs/architecture.md)包含站长接入方式、源码怎样回写、投稿 HTTP 契约和 GitHub 重试流程。
-- [技术选型与验证记录](docs/technology.md)说明开源依赖、版本基线，以及用真实笔记验证过的能力。
-- [实施计划与验收](docs/implementation-plan.md)按可独立验证的交付物排列开发顺序，列出试点前要通过的用例。
+# 目标站点仓库
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.0.tgz
+```
 
-**当前阶段为首版设计。** 第一个可运行里程碑是让测试读者在示例文章改一个字，维护者收到一份只包含这个字改动的 PR。
+站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
+
+```ts
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vitepress'
+import { withInlineEditor } from 'vitepress-inline-editor/vitepress'
+
+export default withInlineEditor(defineConfig({ srcDir: 'docs' }), {
+  repoRoot: fileURLToPath(new URL('../', import.meta.url)),
+  include: ['docs/guide/**/*.md'],
+  apiBase: '/api/editor/',
+})
+```
+
+构建时默认读取 Git HEAD。没有 `.git` 的构建环境可用 `revision` 传入内容仓库的完整提交 SHA。页面的 `editLink: false` 可单独关闭入口。
+
+默认主题可以在 `.vitepress/theme/index.ts` 挂入编辑按钮。已有自定义布局时，把 `<InlineEditor />` 加到现有 `doc-before` 插槽，保留同一插槽中的其他组件。自定义正文容器可通过 `contentSelector` 指定。
+
+```ts
+import { h } from 'vue'
+import DefaultTheme from 'vitepress/theme'
+import { InlineEditor } from 'vitepress-inline-editor/vue'
+import 'vitepress-inline-editor/style.css'
+
+export default {
+  extends: DefaultTheme,
+  Layout: () => h(DefaultTheme.Layout, null, { 'doc-before': () => h(InlineEditor) }),
+}
+```
+
+## 用 GitHub App 开 PR
+
+在目标内容仓库安装 GitHub App，赋予 **Contents** 和 **Pull requests** 读写权限。API 服务保存安装凭据。纯静态站点可继续使用原来的静态托管，再由反向代理把同源 `/api/editor/` 转发到这个服务。[GitHub App 安装身份](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-as-a-github-app-installation)
+
+| 服务端环境变量 | 设置 |
+| --- | --- |
+| `CONTENT_REPOSITORY`、`CONTENT_BRANCH` | 目标仓库 `owner/repo` 和分支，分支默认 `main`。Chemistry-Note 使用 `master`。 |
+| `EDITOR_PATHS` | JSON 数组，例如 `["docs/guide/**/*.md"]`。与站点构建的 `include` 一致。示例站默认仅开放 `playground/docs/guide.md`。 |
+| `SITE_ORIGIN` | 读者打开的站点来源，例如 `https://notes.example.org`。 |
+| `EDITOR_SESSION_SECRET` | 服务端持久保存的随机密钥，至少 32 个字符，可用 `openssl rand -hex 32` 生成。多实例共用同一密钥。 |
+| `GITHUB_APP_ID`、`GITHUB_INSTALLATION_ID` | App ID 和该 App 在目标仓库上的安装 ID。 |
+| `GITHUB_APP_PRIVATE_KEY_FILE` | 服务可读的 PEM 文件路径。也可用 `GITHUB_APP_PRIVATE_KEY` 传入完整多行 PEM。 |
+
+在已安装插件的站点项目中，用上述环境启动服务。
+
+```sh
+pnpm exec vitepress-editor-api
+```
+
+默认监听 `127.0.0.1:8787`，通过 `HOST` 和 `PORT` 配置。也可把 `createEditorHandler(options)` 接到现有 Node 服务或函数。它接受标准 `Request` 并返回 `Response`，`authorize(request)` 可对接站点已有登录体系。公开笔记使用签名投稿会话，服务端独立检查文件范围、版本、受保护语法和 256 KiB 的单篇上限。投稿分支和 PR 位于配置的仓库，合并由维护者决定。
+
+同一投稿会话内，网络重试会找回已经创建的稿件。同一篇文章被更新时，编辑器保留本地草稿。互不重叠且能干净应用的改动可移到新版，有重叠则由读者对照后再提交。
+
+## 验证
+
+```sh
+pnpm test
+pnpm exec playwright install chromium
+pnpm run test:browser
+pnpm run playground:build
+```
+
+本机已有 Chrome 时，可用 `PLAYWRIGHT_CHANNEL=chrome pnpm run test:browser`。实际安装检查覆盖 VitePress 1.6.4 默认主题与 Chemistry-Note 2.0.0-alpha.21 的隔离副本。《电解池》的单字修订已通过 Git 文件的逐字节比对。GitHub 适配器用真实 Octokit 和本地 HTTP 测试替身验证了安装令牌、投稿分支、单文件提交和 PR 请求。线上验收仍需已安装 App 的目标仓库。
+
+架构、开源项目比较和分阶段验收记录分别保存在以下文档。
+
+- [架构与接口](docs/architecture.md)
+- [技术选型与验证记录](docs/technology.md)
+- [实施计划与验收](docs/implementation-plan.md)
