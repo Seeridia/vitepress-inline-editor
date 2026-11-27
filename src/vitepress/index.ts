@@ -12,6 +12,25 @@ export interface InlineEditorOptions {
   apiBase?: string;
 }
 
+// Keep the lazy Vue modules at their package URLs. A later Vite dev optimization
+// can replace generated chunk names while the reader still has the earlier entry.
+const clientDependencies = [
+  "@codemirror/commands",
+  "@codemirror/lang-markdown",
+  "@codemirror/state",
+  "@codemirror/view",
+  "@milkdown/crepe/builder",
+  "@milkdown/kit/core",
+  "@milkdown/kit/preset/commonmark",
+  "@milkdown/kit/prose/state",
+  "@milkdown/kit/utils",
+  "diff",
+  "katex",
+  "katex/contrib/mhchem",
+  "markdown-it",
+  "mdast-util-from-markdown",
+].map((id) => "vitepress-inline-editor > " + id);
+
 export function withInlineEditor<T>(
   config: UserConfig<T>,
   options: InlineEditorOptions,
@@ -45,7 +64,8 @@ export function withInlineEditor<T>(
       },
       optimizeDeps: {
         ...config.vite?.optimizeDeps,
-        include: [...(config.vite?.optimizeDeps?.include ?? []), "vitepress-inline-editor/vue"],
+        include: [...(config.vite?.optimizeDeps?.include ?? []), ...clientDependencies],
+        exclude: [...(config.vite?.optimizeDeps?.exclude ?? []), "vitepress-inline-editor"],
       },
     },
     markdown: {

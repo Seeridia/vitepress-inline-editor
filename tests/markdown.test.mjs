@@ -58,7 +58,16 @@ test("host hook, real Chinese source path and page opt-out are preserved", async
     revision: "a".repeat(40),
     include: ["playground/docs/**/*.md"],
   };
-  const config = withInlineEditor({ transformPageData: () => ({ hello: "ok" }) }, options);
+  const config = withInlineEditor(
+    {
+      vite: { optimizeDeps: { include: ["host-helper"], exclude: ["host-lazy-module"] } },
+      transformPageData: () => ({ hello: "ok" }),
+    },
+    options,
+  );
+  assert(config.vite.optimizeDeps.include.includes("host-helper"));
+  assert(config.vite.optimizeDeps.exclude.includes("host-lazy-module"));
+  assert(config.vite.optimizeDeps.exclude.includes("vitepress-inline-editor"));
   const context = { siteConfig: { srcDir: process.cwd() + "/playground/docs" } };
   const page = { filePath: "章节/示例.md", relativePath: "short.md", frontmatter: {} };
   const result = await config.transformPageData(page, context);
