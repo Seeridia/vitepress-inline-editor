@@ -65,7 +65,7 @@ export default {
 
 ## 用 GitHub App 开 PR
 
-在管理机运行下面的命令，将 `OWNER/REPO` 换成内容仓库。打开命令打印的本机链接，在 GitHub 确认注册后，安装时选 **Only select repositories**，勾选该仓库。组织仓库会使用组织的 App 注册页。注册清单只申请 **Contents** 和 **Pull requests** 读写权限。[GitHub App 注册清单](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
+在管理机运行下面的命令，将 `OWNER/REPO` 换成内容仓库。在同一浏览器用有权注册和安装 App 的维护者账号登录 GitHub，再打开命令打印的本机链接。组织仓库会进入组织的 App 注册页。确认注册后，安装时选 **Only select repositories**，勾选该仓库。注册清单只申请 **Contents** 和 **Pull requests** 读写权限，事件订阅为空。[GitHub App 注册清单](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)
 
 ```sh
 pnpm exec vitepress-editor-setup OWNER/REPO

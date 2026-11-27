@@ -55,8 +55,11 @@ test("manifest approval saves only editor credentials and resumes an existing re
       .replaceAll("&amp;", "&"),
   );
   assert.deepEqual(manifest.default_permissions, { contents: "write", pull_requests: "write" });
+  assert.equal(manifest.url, "https://github.com/NotesOrg/notes");
   assert.equal(manifest.public, false);
-  assert.equal(manifest.hook_attributes.active, false);
+  // GitHub requires a webhook URL whenever hook_attributes is present, even if inactive.
+  assert.equal(Object.hasOwn(manifest, "hook_attributes"), false);
+  assert.deepEqual(manifest.default_events, []);
   const callback = new URL(manifest.redirect_url);
   assert.equal(callback.origin, new URL(url).origin);
   callback.searchParams.set("code", "example-code");

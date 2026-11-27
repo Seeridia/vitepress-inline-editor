@@ -70,7 +70,6 @@ export async function registerGitHubApp(
         url: "https://github.com/" + repository,
         description: "将读者对文档的修订提交为 Pull Request，由仓库维护者审阅。",
         public: false,
-        hook_attributes: { active: false },
         default_events: [],
         default_permissions: { contents: "write", pull_requests: "write" },
         redirect_url: new URL("/registered", origin).href,
