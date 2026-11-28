@@ -13,13 +13,31 @@ import type { EditorAccountClient, PageEditorData } from "../shared/types.js";
 const Workspace = defineAsyncComponent(() => import("./Workspace.vue"));
 const props = defineProps<{
   contentSelector?: string;
+  triggerTarget?: HTMLElement | null;
   requireContributor?: boolean;
   account?: EditorAccountClient;
 }>();
 const { page } = useData();
+const entry = ref<HTMLElement>();
 const trigger = ref<HTMLButtonElement>();
+const visibleTarget = shallowRef<HTMLElement | null>(null);
 const opened = ref(false);
 const resuming = ref(false);
+watch(
+  () => props.triggerTarget,
+  (target, _, onCleanup) => {
+    visibleTarget.value = null;
+    if (!target) return;
+    const update = () => {
+      visibleTarget.value = target.getClientRects().length ? target : null;
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  },
+  { immediate: true, flush: "post" },
+);
 function resumeKey() {
   return "vpie.login:" + page.value.relativePath;
 }
@@ -37,10 +55,9 @@ const article = shallowRef<HTMLElement | null>(null);
 let formerlyHidden = false,
   scroll = 0;
 function open() {
-  const entry = trigger.value;
   article.value = props.contentSelector
     ? document.querySelector(props.contentSelector)
-    : (entry?.closest(".content-container")?.querySelector("main.main") ?? null);
+    : (entry.value?.closest(".content-container")?.querySelector("main.main") ?? null);
   formerlyHidden = article.value?.hidden ?? false;
   scroll = window.scrollY;
   opened.value = true;
@@ -84,10 +101,12 @@ function metadata(): PageEditorData | undefined {
 }
 </script>
 <template>
-  <div v-if="metadata()" class="vpie-entry" data-pagefind-ignore>
-    <button v-if="!opened" ref="trigger" type="button" class="vpie-trigger" @click="open">
-      <span aria-hidden="true">✎</span> 编辑此页
-    </button>
+  <div v-if="metadata()" ref="entry" class="vpie-entry" data-pagefind-ignore>
+    <Teleport v-if="!opened" :to="visibleTarget ?? 'body'" :disabled="!visibleTarget">
+      <button ref="trigger" type="button" class="vpie-trigger" data-pagefind-ignore @click="open">
+        <span aria-hidden="true">✎</span> 编辑此页
+      </button>
+    </Teleport>
     <Workspace
       v-else
       :key="page.filePath"

@@ -5,12 +5,14 @@
   color: var(--vp-c-text-1);
   font-family: var(--vp-font-family-base, system-ui);
 }
+.vpie-trigger,
 .vpie-entry button {
   font: inherit;
   cursor: pointer;
   border-radius: 6px;
   padding: 5px 10px;
 }
+.vpie-trigger:focus-visible,
 .vpie-entry button:focus-visible,
 .vpie-entry select:focus-visible {
   outline: 2px solid var(--vp-c-brand-1);
@@ -20,7 +22,7 @@
   opacity: 0.48;
   cursor: default;
 }
-.vpie-entry .vpie-trigger {
+.vpie-trigger {
   color: var(--vp-c-brand-1);
   background: var(--vp-c-brand-soft);
   margin: 4px 0 18px;

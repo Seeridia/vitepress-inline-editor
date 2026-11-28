@@ -30,7 +30,7 @@ pnpm run build
 pnpm pack --pack-destination /tmp
 
 # 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.4.tgz
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.5.tgz
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
@@ -50,6 +50,8 @@ export default withInlineEditor(defineConfig({ srcDir: 'docs' }), {
 构建时默认读取 Git HEAD。没有 `.git` 的构建环境可用 `revision` 传入内容仓库的完整提交 SHA。页面的 `editLink: false` 可单独关闭入口。
 
 默认主题可以在 `.vitepress/theme/index.ts` 挂入编辑按钮。已有自定义布局时，把 `<InlineEditor />` 加到现有 `doc-before` 插槽，保留同一插槽中的其他组件。自定义正文容器可通过 `contentSelector` 指定。
+
+要把按钮放在侧栏，可在 `aside-outline-after` 插槽放一个带模板引用的容器，把元素传给 `<InlineEditor :trigger-target="editorAside" />`。工作区在正文栏打开。侧栏收起时，按钮回到组件的挂载位置。
 
 ```ts
 import { h } from 'vue'
