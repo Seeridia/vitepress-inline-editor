@@ -131,3 +131,7 @@ pnpm run playground:build
 站点要求登录后投稿时设置 `EDITOR_REQUIRE_ACCOUNT=true`，缺少身份服务时启动会报错。设置 `EDITOR_ACCOUNT_URL` 指向与贡献记录服务同源的私有身份接口。用 `EDITOR_ACCOUNT_COOKIE` 指定站点的读者会话 Cookie 名。命令行适配器仅转发该 Cookie，以服务凭据调用该接口。200 返回服务端确认的 `accountId`、`name`、`email`，可带同源的 `profileUrl`、`submissionsUrl`。401 表示需要登录，428 表示需要设置公开署名。自定义后端可直接提供 `submissionAccount(request)` 和 `recordContribution(entry)`。
 
 宿主向 `InlineEditor` 传入 `account`，实现 `signIn(returnTo)`、`current()` 和 `setName(name)`。只有实际提交才会引导登录。重定向之前保留草稿和提交编号，返回文章后恢复差异供读者确认。读取原文和预览可以匿名进行。其他接入方式仍可使用原有的署名表单。
+
+## 发布 npm 版本
+
+维护者先在 `package.json` 提交新版本号，再为该提交推送同版本的 Git 标签。例如包版本为 `0.1.0-beta.3` 时，推送 `v0.1.0-beta.3`。GitHub Actions 会运行 Node 和浏览器测试、构建示例站，并通过 npm 可信发布上传测试过的包和来源证明。`vX.Y.Z-beta.N` 发布到 `beta`，`vX.Y.Z` 发布到 `latest`。[发版工作流](https://github.com/Seeridia/vitepress-inline-editor/blob/main/.github/workflows/publish.yml) · [npm 可信发布](https://docs.npmjs.com/trusted-publishers/)
