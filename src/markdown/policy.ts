@@ -1,5 +1,6 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { RootContent } from "mdast";
+import { readHtmlTable, htmlTableSkeleton } from "./html-table.js";
 import { frontmatterEnd } from "./document.js";
 
 // Preserve executable/unknown host syntax verbatim. Existing opaque blocks can be
@@ -8,6 +9,7 @@ function protectedParts(source: string): string[] {
   const offset = frontmatterEnd(source);
   const body = source.slice(offset);
   const parts = [source.slice(0, offset)];
+  const tables: { start: number; end: number; skeleton: string }[] = [];
   const components: string[] = [];
   let componentStart = 0;
   function visit(node: RootContent) {
@@ -31,7 +33,16 @@ function protectedParts(source: string): string[] {
       }
     }
     if (["html", "code", "inlineCode", "definition"].includes(node.type)) {
-      parts.push(node.type, raw);
+      const table = node.type === "html" && readHtmlTable(raw);
+      if (table) {
+        const skeleton = htmlTableSkeleton(table);
+        tables.push({
+          start: node.position.start.offset!,
+          end: node.position.end.offset!,
+          skeleton,
+        });
+        parts.push(node.type, skeleton);
+      } else parts.push(node.type, raw);
       return;
     }
     if (node.type === "image" || node.type === "link") {
@@ -43,7 +54,10 @@ function protectedParts(source: string): string[] {
   }
   fromMarkdown(body).children.forEach(visit);
   if (components.length) parts.push("component", body.slice(componentStart));
-  const maskedBody = body.replace(
+  let tableMasked = body;
+  for (const { start, end, skeleton } of tables.reverse())
+    tableMasked = tableMasked.slice(0, start) + skeleton + tableMasked.slice(end);
+  const maskedBody = tableMasked.replace(
     /\{\{[\s\S]*?(?:\}\}|$)|\$\$[\s\S]*?(?:\$\$|$)|\$[^$\r\n]+\$|<(?:Badge|img|br)\b[^<>{}]*\/?>/g,
     (atom) => {
       parts.push("atom", atom);
@@ -51,10 +65,13 @@ function protectedParts(source: string): string[] {
     },
   );
   for (const line of maskedBody.split(/\r\n|\n|\r/)) {
+    // Markdown quote markers are editable structure. Keep host directives and
+    // alert declarations inside the quote subject to the same source checks.
+    const content = line.replace(/^(?: {0,3}>[ \t]?)+/, "");
     // Protect Vue template delimiters, attributes, includes, code fences and
     // markdown-it directives even where a CommonMark parser sees plain text.
     if (
-      /[<>{}\\]|&(?:#\w+|\w+);|^\s*(?:---|\+\+\+|\.{3}|:{2,}|>\s*\[!|\x60{3,}|~{3,})/i.test(line)
+      /[<>{}\\]|&(?:#\w+|\w+);|^\s*(?:---|\+\+\+|\.{3}|:{2,}|\[!|\x60{3,}|~{3,})/i.test(content)
     ) {
       parts.push("line", line);
     }

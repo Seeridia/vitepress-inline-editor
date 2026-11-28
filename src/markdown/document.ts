@@ -1,17 +1,4 @@
-import { fromMarkdown } from "mdast-util-from-markdown";
 import { diffChars } from "diff";
-import type { RootContent } from "mdast";
-
-export interface EditRange {
-  start: number;
-  end: number;
-}
-export interface ArticleBlock extends EditRange {
-  type: string;
-  raw: string;
-  whole: boolean;
-  text: EditRange[];
-}
 
 export function frontmatterEnd(source: string): number {
   const bom = source.startsWith("\uFEFF") ? 1 : 0;
@@ -21,53 +8,6 @@ export function frontmatterEnd(source: string): number {
   end.lastIndex = text.indexOf("\n") + 1;
   const match = end.exec(text);
   return match ? bom + match.index + match[0].length : source.length;
-}
-
-const opaque = /(\$\$[\s\S]*?\$\$|\$[^$\r\n]+\$|&(?:#[\da-fx]+|\w+);)/gi;
-const special = /[<>{}$\\\u0000-\u0008]|&(?:#\w+|\w+);|^\s*(?:\||:{2,}|>\s*\[!)/m;
-
-export function articleBlocks(source: string): ArticleBlock[] {
-  const offset = frontmatterEnd(source);
-  const tree = fromMarkdown(source.slice(offset));
-  return tree.children.flatMap((node) => {
-    if (!node.position) return [];
-    const start = offset + node.position.start.offset!;
-    const end = offset + node.position.end.offset!;
-    const raw = source.slice(start, end);
-    const whole =
-      ["heading", "paragraph", "list"].includes(node.type) &&
-      !special.test(raw) &&
-      !/!\[|\]\(|\]\[|^\s*\[/m.test(raw);
-    const text: EditRange[] = [];
-    function collect(child: RootContent) {
-      if (child.type === "text" && child.position) {
-        let cursor = offset + child.position.start.offset!;
-        const value = source.slice(cursor, offset + child.position.end.offset!);
-        if (value !== child.value) return;
-        for (const [index, part] of value.split(opaque).entries()) {
-          if (index % 2) {
-            cursor += part.length;
-            continue;
-          }
-          for (const fragment of part.split(/(\r\n|\r|\n)/)) {
-            if (fragment.trim() && !special.test(fragment))
-              text.push({
-                start: cursor + fragment.length - fragment.trimStart().length,
-                end: cursor + fragment.trimEnd().length,
-              });
-            cursor += fragment.length;
-          }
-        }
-      } else if (
-        "children" in child &&
-        ["paragraph", "heading", "emphasis", "strong"].includes(child.type)
-      ) {
-        child.children.forEach(collect);
-      }
-    }
-    if (!whole && !/^\s*\|/m.test(raw)) collect(node);
-    return [{ start, end, raw, whole, text, type: node.type }];
-  });
 }
 
 // Milkdown can choose a different spelling of unchanged markup. Apply edits to
@@ -104,7 +44,13 @@ export function editedFragment(raw: string, initial: string, next: string): stri
     }
     const end = cursor + (part.removed ? part.value.length : 0);
     const inserted = part.added ? part.value : changes[i + 1]?.added ? changes[++i].value : "";
-    const run = runs.find((run) => run.start <= cursor && run.end >= end);
+    // At a cell's opening pipe the unpadded serialization and the padded
+    // source have two possible offsets. Insert beside the cell's first
+    // character, so an edit to "小" produces "| 较小 |" and not "|较 小 |".
+    const atCellStart = cursor === end && before[cursor - 1] === "|" && before[cursor] !== "|";
+    const run =
+      (atCellStart && runs.find((run) => run.start === cursor)) ||
+      runs.find((run) => run.start <= cursor && run.end >= end);
     if (!run) return reserialized();
     const start = run.rawStart + cursor - run.start;
     result += raw.slice(copied, start) + inserted.replace(/\n/g, newline);

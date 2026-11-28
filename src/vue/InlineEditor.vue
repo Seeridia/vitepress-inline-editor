@@ -46,8 +46,16 @@ function open() {
   opened.value = true;
 }
 function restore() {
-  if (article.value) article.value.hidden = formerlyHidden;
+  if (article.value) {
+    article.value.hidden = formerlyHidden;
+    delete article.value.dataset.vpieReading;
+  }
   article.value = null;
+}
+function hideReadingView() {
+  if (!article.value) return;
+  article.value.dataset.vpieReading = "";
+  article.value.hidden = true;
 }
 function close() {
   resuming.value = false;
@@ -89,7 +97,7 @@ function metadata(): PageEditorData | undefined {
       :account="account"
       :resuming="resuming"
       :resume-key="resumeKey()"
-      @ready="article && (article.hidden = true)"
+      @ready="hideReadingView"
       @close="close"
     />
   </div>

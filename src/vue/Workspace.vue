@@ -8,10 +8,13 @@ import {
   ref,
   shallowRef,
   watch,
+  useId,
 } from "vue";
 import { applyPatch, createPatch, diffLines } from "diff";
 import { readAssets, renderArticle } from "./preview";
 import VisualEditor from "./VisualEditor.vue";
+import EditorToolbar from "./EditorToolbar.vue";
+import type { FormatAction, FormatState } from "./format";
 import type { EditorAccountClient, PageEditorData, Review, SourceFile } from "../shared/types.js";
 import { contributorFrom } from "../shared/contributor.js";
 
@@ -26,11 +29,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ ready: []; close: [] }>();
 type Mode = "visual" | "source" | "split";
-const modes: { id: Mode; label: string }[] = [
-  { id: "visual", label: "可视化" },
-  { id: "source", label: "源码" },
-  { id: "split", label: "分屏预览" },
-];
 const mode = ref<Mode>("visual"),
   source = shallowRef<SourceFile>(),
   draft = ref(""),
@@ -41,6 +39,12 @@ const latest = shallowRef<SourceFile>(),
   pending = ref(false),
   submitting = ref(false),
   checking = ref(false);
+const formId = useId();
+const formatState = shallowRef<FormatState>();
+const sourceEditor = shallowRef<InstanceType<typeof SourceEditor>>();
+function format(action: FormatAction) {
+  (mode.value === "visual" ? visual.value : sourceEditor.value)?.format(action);
+}
 const visual = shallowRef<InstanceType<typeof VisualEditor>>(),
   heading = ref<HTMLElement>();
 const assets = readAssets(props.article);
@@ -73,9 +77,7 @@ function compositionEnd() {
       if (!abort.signal.aborted) action();
     }, 0);
 }
-const preview = computed(() =>
-  mode.value === "split" ? renderArticle(draft.value, assets, false) : "",
-);
+const preview = computed(() => (mode.value === "split" ? renderArticle(draft.value, assets) : ""));
 const changed = computed(() => source.value && source.value.markdown !== draft.value);
 const changes = computed(() =>
   checking.value && source.value
@@ -194,8 +196,9 @@ async function load() {
   }
 }
 function choose(next: Mode) {
-  if (mode.value !== next) {
+  if (mode.value !== next || checking.value) {
     flush();
+    if (mode.value === "visual" || next === "visual") formatState.value = undefined;
     mode.value = next;
     checking.value = false;
   }
@@ -208,6 +211,7 @@ function inspect() {
   flush();
   checking.value = true;
   error.value = "";
+  void nextTick(() => heading.value?.scrollIntoView({ block: "start" }));
 }
 function receiptLink(value: unknown) {
   if (typeof value !== "string" || !value.startsWith("/")) return "";
@@ -219,7 +223,8 @@ function receiptLink(value: unknown) {
   }
 }
 async function submit() {
-  if (draftOnly.value || !source.value || submitting.value || !changed.value || latest.value) return;
+  if (draftOnly.value || !source.value || submitting.value || !changed.value || latest.value)
+    return;
   if (Boolean(props.account) !== accountEnabled.value) {
     error.value = "站点尚未接通账号投稿服务，草稿已保留。";
     return;
@@ -331,17 +336,13 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section
+    ref="heading"
+    tabindex="-1"
     class="vpie-workspace"
     aria-label="编辑文章"
     @compositionstart.capture="composing = true"
     @compositionend.capture="compositionEnd"
   >
-    <header class="vpie-header">
-      <h2 ref="heading" tabindex="-1">编辑此页</h2>
-      <button type="button" :disabled="submitting" @click="afterInput(close)">
-        {{ review ? "返回文章" : "关闭编辑" }}
-      </button>
-    </header>
     <p v-if="pending" role="status">正在读取原文…</p>
     <p v-if="error" role="alert" class="vpie-error">
       {{ error }} <button v-if="!source" type="button" @click="load">重试</button>
@@ -359,27 +360,6 @@ onBeforeUnmount(() => {
     <template v-else-if="source">
       <p v-if="draftOnly" class="vpie-hint">开发预览仅支持本地草稿和差异检查。</p>
       <fieldset :disabled="submitting" class="vpie-fieldset">
-        <div class="vpie-bar">
-          <div role="group" aria-label="编辑视图" class="vpie-modes">
-            <button
-              v-for="item in modes"
-              :key="item.id"
-              type="button"
-              :aria-pressed="mode === item.id"
-              @click="afterInput(() => choose(item.id))"
-            >
-              {{ item.label }}
-            </button>
-          </div>
-          <button
-            class="vpie-primary"
-            type="button"
-            :disabled="!changed || submitting"
-            @click="afterInput(inspect)"
-          >
-            查看改动
-          </button>
-        </div>
         <template v-if="latest">
           <details open>
             <summary>新版原文与当前草稿</summary>
@@ -395,7 +375,7 @@ onBeforeUnmount(() => {
             {{ rebased === false ? "采用新版基准，保留当前草稿" : "把我的改动应用到新版" }}
           </button>
         </template>
-        <form v-if="checking" class="vpie-review" @submit.prevent="submit">
+        <form :id="formId" v-if="checking" class="vpie-review" @submit.prevent="submit">
           <h3>本次改动</h3>
           <pre
             class="vpie-diff"
@@ -419,17 +399,18 @@ onBeforeUnmount(() => {
             >公开署名
             <input v-model="username" required maxlength="80" autocomplete="nickname" />
           </label>
-          <button type="button" @click="checking = false">继续编辑</button>
-          <button v-if="!draftOnly" type="submit" class="vpie-primary" :disabled="!changed || !!latest">
-            {{ submitting ? "正在提交…" : account ? "确认投稿" : "提交修改" }}
-          </button>
         </form>
         <div v-else-if="mode === 'visual'">
-          <p class="vpie-hint">点选标题或正文开始修改。</p>
-          <VisualEditor ref="visual" v-model="draft" :assets="assets" @error="error = $event" />
+          <VisualEditor
+            ref="visual"
+            v-model="draft"
+            :assets="assets"
+            @state="formatState = $event"
+            @error="error = $event"
+          />
         </div>
         <div v-else :class="{ 'vpie-split': mode === 'split' }">
-          <SourceEditor v-model="draft" />
+          <SourceEditor ref="sourceEditor" v-model="draft" @state="formatState = $event" />
           <div
             v-if="mode === 'split'"
             class="vp-doc vpie-preview"
@@ -439,5 +420,44 @@ onBeforeUnmount(() => {
         </div>
       </fieldset>
     </template>
+    <EditorToolbar
+      :mode="mode"
+      :editing="!!source && !checking && !review"
+      :state="formatState"
+      :busy="submitting"
+      @mode="(next) => afterInput(() => choose(next))"
+      @format="(action) => afterInput(() => format(action))"
+      @close="afterInput(close)"
+    >
+      <template #default="{ check }">
+        <button v-if="review || !source" type="button" @click="close">
+          {{ review ? "返回文章" : "关闭编辑" }}
+        </button>
+        <template v-else-if="checking">
+          <button type="button" :disabled="submitting" @click="checking = false">继续编辑</button>
+          <button v-if="draftOnly" type="button" class="vpie-primary" @click="close">
+            返回文章
+          </button>
+          <button
+            v-else
+            :form="formId"
+            type="submit"
+            class="vpie-primary"
+            :disabled="submitting || !changed || !!latest"
+          >
+            {{ submitting ? "正在提交…" : account ? "确认投稿" : "提交修改" }}
+          </button>
+        </template>
+        <button
+          v-else
+          class="vpie-primary"
+          type="button"
+          :disabled="!changed"
+          @click="afterInput(inspect)"
+        >
+          <component :is="check" aria-hidden="true" />完成编辑
+        </button>
+      </template>
+    </EditorToolbar>
   </section>
 </template>

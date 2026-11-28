@@ -1,6 +1,6 @@
 # vitepress-inline-editor
 
-读者在 VitePress 文章里点「编辑此页」，选中正文就能用 Milkdown 修改。点「查看改动」核对差异，再点「提交修改」，由站点的 GitHub App 开分支和 Pull Request（PR）。读者可以没有 GitHub 账号。维护者沿用内容仓库的审阅和发布流程。
+读者在 VitePress 文章里点「编辑此页」，整篇正文随即进入 Milkdown 编辑状态。点击段落、引用或表格单元格即可输入，在底部工具栏点「完成编辑」核对差异，再点「提交修改」，由站点的 GitHub App 开分支和 Pull Request（PR）。读者可以没有 GitHub 账号。维护者沿用内容仓库的审阅和发布流程。
 
 ## 本地体验
 
@@ -15,7 +15,7 @@ pnpm dev --port 5173
 
 | 读者需要做什么 | 首版支持 |
 | --- | --- |
-| 纠正正文或标题 | 默认原位编辑。普通块使用 Milkdown，可加粗、斜体、撤销。混排块仅开放有准确源码位置的文字。 |
+| 修改正文、引用、列表和表格 | 底部工具栏提供粗体、斜体、段落与标题、有序和无序列表、引用、插表、撤销和重做。Markdown 表格可增行增列，含合并单元格的 HTML 表格可直接修改单元格文字。 |
 | 编辑 Markdown | 源码和分屏共用 CodeMirror，桌面左右并排，窄屏上下排列。草稿存放在当前浏览器。 |
 | 查看图片、徽章与化学公式 | 优先复用已构建页面的图片地址和 MathJax 输出。已有资源跟随原文保留。可在源码中添加 HTTPS 图片引用。文件上传和存储留待后续版本。 |
 | 修改含扩展语法的文章 | YAML 文件头、组件、公式和代码等受保护。预览支持普通 Markdown、提示引用、徽章、图片和公式，未知 HTML 或 Vue 片段显示源码。站点自定义插件的最终效果以宿主构建为准。 |
@@ -30,7 +30,7 @@ pnpm run build
 pnpm pack --pack-destination /tmp
 
 # 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.3.tgz
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.4.tgz
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。

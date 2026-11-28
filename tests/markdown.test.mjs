@@ -1,27 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { articleBlocks, editedFragment, frontmatterEnd } from "../dist/markdown/document.js";
+import { editedFragment, frontmatterEnd } from "../dist/markdown/document.js";
 import { acceptsChange } from "../dist/markdown/policy.js";
 import { withInlineEditor } from "vitepress-inline-editor/vitepress";
 
-test("source ranges preserve BOM, CRLF, an emoji and the second occurrence of a paragraph", () => {
-  const raw = "\uFEFF---\r\ntitle: 笔记\r\n---\r\n\r\n同一句𠮷。\r\n\r\n同一句𠮷。\r\n";
-  const blocks = articleBlocks(raw);
-  assert.equal(blocks.length, 2);
-  const block = blocks[1];
-  assert.equal(raw.slice(block.start, block.end), "同一句𠮷。");
-  assert.equal(
-    raw.slice(0, block.start) +
-      editedFragment(block.raw, "同一句𠮷。\n", "同一段𠮷。\n") +
-      raw.slice(block.end),
-    raw.replace(/句𠮷。\r\n$/, "段𠮷。\r\n"),
-  );
+test("frontmatter offsets preserve the BOM and original line endings", () => {
+  const prefix = "\uFEFF---\r\ntitle: 笔记\r\n---\r\n";
+  assert.equal(frontmatterEnd(prefix + "\r\n正文"), prefix.length);
   assert.equal(frontmatterEnd("---\nunfinished"), 14);
 });
 test("entering and leaving rich text does not adopt its formatting choices", () => {
   const original = "__原有__ 标记";
   assert.equal(editedFragment(original, "**原有** 标记\n", "**原有** 标记\n"), original);
   assert.equal(editedFragment(original, "**原有** 标记\n", "**原有** 标点\n"), "__原有__ 标点");
+  assert.equal(editedFragment("| 小  | 大 |", "|小|大|", "|较小|大|"), "| 较小  | 大 |");
+  assert.equal(editedFragment("| 小  | 大 |", "|小|大|", "|小值|大|"), "| 小值  | 大 |");
   assert.equal(
     editedFragment("甲\r\n__中__\n乙", "甲\n**中**\n乙\n", "一\n**中**\n二\n"),
     "一\r\n__中__\n二",
@@ -37,6 +30,35 @@ test("multiline formulas, interpolation and component bodies keep their original
     assert(acceptsChange(original, original.replace("正文", "文章")));
     assert(!acceptsChange(original, original.replace(/mc\^2|example/, "revision")));
   }
+});
+test("quote prose and literal table cell text can change while host syntax stays protected", () => {
+  const source = [
+    "> [!NOTE]",
+    "> 原文 $x^2$",
+    "",
+    "<table>",
+    '<tr><th rowspan="2">标题</th>',
+    '<td colspan="2">A &amp; B<sub>2</sub></td></tr>',
+    "<tr><td>{{ value }}</td></tr>",
+    "</table>",
+  ].join("\n");
+  assert(
+    acceptsChange(
+      source,
+      source.replace("原文", "修改").replace("标题", "表头").replace("B<sub>", "C<sub>"),
+    ),
+  );
+  assert(acceptsChange("一行\n", "> 一行\n"));
+  assert(acceptsChange("> 引用\n", "引用\n"));
+  for (const [before, after] of [
+    ["[!NOTE]", "[!TIP]"],
+    ["$x^2$", "$y$"],
+    ['rowspan="2"', 'rowspan="1"'],
+    ["<sub>2</sub>", "<sup>2</sup>"],
+    ["{{ value }}", "{{ other }}"],
+    ["标题", "<Widget />"],
+  ])
+    assert.equal(acceptsChange(source, source.replace(before, after)), false);
 });
 test("ordinary text can change around protected markup, with source checks on the server", () => {
   const text =

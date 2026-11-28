@@ -1,31 +1,47 @@
 import { expect, test } from "@playwright/test";
 
+async function selectText(locator, text, length = text.length) {
+  await locator.evaluate(
+    (el, { text, length }) => {
+      el.closest("[contenteditable=true]").focus();
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode,
+          index = node.textContent.indexOf(text);
+        if (index < 0) continue;
+        window.getSelection().setBaseAndExtent(node, index, node, index + length);
+        document.dispatchEvent(new Event("selectionchange"));
+        return;
+      }
+      throw Error("Text not found: " + text);
+    },
+    { text, length },
+  );
+}
+
 test("a reader edits one character, restores the draft and reviews the resulting real local Git diff", async ({
   page,
   context,
 }) => {
   await page.goto("/guide");
   await page.getByRole("button", { name: "编辑此页" }).click();
-  await page.getByText("点选标题或正文开始修改。").waitFor();
-  await expect(page.locator(".vpie-projection mjx-container")).toBeVisible();
-  await expect(page.locator(".vpie-projection img")).toHaveAttribute("width", "160");
-  await page.locator(".vpie-block").getByText("请在这里修正错宇。", { exact: true }).click();
-  const editable = page.locator(".vpie-rich .ProseMirror");
-  await editable.waitFor();
-  await editable.evaluate((el) => {
-    el.focus();
-    const text = el.querySelector("p").firstChild;
-    const i = text.textContent.indexOf("宇");
-    window.getSelection().setBaseAndExtent(text, i, text, i + 1);
-  });
+  await expect(page.locator(".vpie-document mjx-container")).toBeVisible();
+  await expect(page.locator("main.main")).toBeHidden();
+  await expect(
+    page.getByRole("textbox", { name: "文章正文" }).getByRole("img", { name: "&keep-color" }),
+  ).toHaveAttribute("width", "160");
+  await selectText(
+    page.locator(".vpie-document").getByText("请在这里修正错宇。", { exact: true }),
+    "宇",
+  );
   await page.keyboard.insertText("字");
   await page.reload();
   await page.getByRole("button", { name: "编辑此页" }).click();
-  await expect(page.locator(".vpie-projection")).toContainText("请在这里修正错字。");
+  await expect(page.locator(".vpie-document")).toContainText("请在这里修正错字。");
   await page.getByRole("button", { name: "分屏预览" }).click();
   await expect(page.locator(".cm-content")).toContainText("错字");
   await expect(page.getByLabel("实时预览")).toContainText("错字");
-  await page.getByRole("button", { name: "查看改动" }).click();
+  await page.getByRole("button", { name: "完成编辑" }).click();
   await expect(page.locator(".vpie-remove")).toHaveText("− 请在这里修正错宇。\n");
   await expect(page.locator(".vpie-add")).toHaveText("+ 请在这里修正错字。\n");
   await page.getByRole("button", { name: "提交修改" }).click();
@@ -43,7 +59,7 @@ test("a reader edits one character, restores the draft and reviews the resulting
   await page.getByRole("button", { name: "源码", exact: true }).click();
   await page.locator(".cm-content").press("End");
   await page.keyboard.insertText("补");
-  await page.getByRole("button", { name: "查看改动" }).click();
+  await page.getByRole("button", { name: "完成编辑" }).click();
   await expect(page.getByLabel("用户名")).toHaveValue("投稿测试者");
   await expect(page.getByLabel("邮箱")).toHaveValue("reader@example.test");
 });
@@ -54,12 +70,15 @@ test("mobile source and split modes share a draft; opening or switching modes cr
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/guide");
   await page.getByRole("button", { name: "编辑此页" }).click();
-  await page.locator("[data-vpie-range]").getByText("请在这里修正错宇。", { exact: true }).click();
+  await selectText(
+    page.locator(".vpie-document").getByText("请在这里修正错宇。", { exact: true }),
+    "请",
+    0,
+  );
   await page.locator(".ProseMirror").waitFor();
-  await page.getByRole("button", { name: "完成此段" }).click();
   for (const name of ["源码", "分屏预览", "可视化", "源码"])
     await page.getByRole("button", { name, exact: true }).click();
-  await expect(page.getByRole("button", { name: "查看改动" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "完成编辑" })).toBeDisabled();
   const edit = page.locator(".cm-content");
   await edit.click();
   await page.keyboard.press("Control+End");
@@ -111,12 +130,15 @@ test("a stale draft applies its correction on top of a newer article", async ({ 
   });
   await page.goto("/guide");
   await page.getByRole("button", { name: "编辑此页" }).click();
-  await page.locator("[data-vpie-range]").getByText("请在这里修正错宇。", { exact: true }).click();
+  await selectText(
+    page.locator(".vpie-document").getByText("请在这里修正错宇。", { exact: true }),
+    "请",
+    0,
+  );
   const editable = page.locator(".ProseMirror");
   await editable.waitFor();
-  await editable.press("Home");
   await page.keyboard.insertText("现在");
-  await page.getByRole("button", { name: "查看改动" }).click();
+  await page.getByRole("button", { name: "完成编辑" }).click();
   await page.getByLabel("用户名").fill("读者");
   await page.getByLabel("邮箱").fill("reader@example.test");
   await page.getByRole("button", { name: "提交修改" }).click();
@@ -134,10 +156,9 @@ test("a mode change waits for Chinese composition and preserves the formula besi
 }) => {
   await page.goto("/guide");
   await page.getByRole("button", { name: "编辑此页" }).click();
-  await page.locator("[data-vpie-range]").filter({ hasText: "水的化学式是" }).click();
+  await selectText(page.locator(".vpie-document p").filter({ hasText: "水的化学式是" }), "水", 0);
   const editable = page.locator(".ProseMirror");
   await editable.waitFor();
-  await editable.press("Home");
   const input = await context.newCDPSession(page);
   await input.send("Input.imeSetComposition", { text: "纯", selectionStart: 1, selectionEnd: 1 });
   await page.getByRole("button", { name: "分屏预览" }).dispatchEvent("click");
@@ -181,5 +202,91 @@ test("source editing and undo preserve a BOM and existing mixed line endings", a
   await page.getByRole("button", { name: "分屏预览" }).click();
   await content.focus();
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByRole("button", { name: "查看改动" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "完成编辑" })).toBeDisabled();
+});
+
+test("one document edits quotes and both table formats without reformatting neighboring source", async ({
+  page,
+}) => {
+  const raw =
+    '---\ntitle: 原稿\n---\n\n# 标题\n\n> 引用原文 $x^2$\n\n| 表头 | 右栏 |\n| :--- | ---: |\n| 原值 | 第二格 |\n\n<table>\n<tr><th rowspan="2">保留</th><td> 数值 </td></tr>\n<tr><td>下行</td></tr>\n</table>\n\n__正文__\n';
+  await page.route("**/api/editor/source?**", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), markdown: raw } });
+  });
+  await page.goto("/guide");
+  await page.getByRole("button", { name: "编辑此页" }).click();
+  const body = page.getByRole("textbox", { name: "文章正文" });
+  await expect(body).toHaveCount(1);
+  for (const [cell, before, after] of [
+    [body.locator("blockquote p"), "引用原文", "引用新文"],
+    [body.getByRole("cell", { name: "原值", exact: true }), "原值", "新值"],
+    [body.getByRole("cell", { name: "数值", exact: true }), "数值", "新数值"],
+  ]) {
+    await selectText(cell, before);
+    await page.keyboard.insertText(after);
+  }
+  await expect(body.locator("th[rowspan='2']")).toHaveText("保留");
+  const expected = raw
+    .replace("引用原文", "引用新文")
+    .replace("原值", "新值")
+    .replace(" 数值 ", " 新数值 ");
+  const draft = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(
+          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
+        ).draft,
+    );
+  await expect.poll(draft).toBe(expected);
+  await selectText(body.locator("p").filter({ hasText: "正文" }), "正文");
+  await page.getByRole("button", { name: "有序列表", exact: true }).click();
+  await expect(body.locator("ol li")).toContainText("正文");
+  await page.getByRole("button", { name: "无序列表", exact: true }).click();
+  await expect(body.locator("ul li")).toContainText("正文");
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(body.locator("ol li")).toContainText("正文");
+  await page.getByRole("button", { name: "源码", exact: true }).click();
+  await expect(page.locator(".cm-content")).toContainText("1.");
+});
+
+test("callout text, repeated paragraphs and GFM table commands work in one document", async ({
+  page,
+}) => {
+  const raw =
+    "\uFEFF---\r\ntitle: 示例\r\n---\r\n\r\n> [!NOTE]\r\n> 分享方法。\r\n\r\n相同𠮷文。\r\n\r\n相同𠮷文。\r\n";
+  await page.route("**/api/editor/source?**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), markdown: raw } });
+  });
+  await page.goto("/guide");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("编辑此页").click();
+  const rich = page.getByRole("textbox", { name: "文章正文" });
+  await selectText(rich.locator(".custom-block.note"), "方法");
+  await page.keyboard.insertText("思路");
+  await selectText(rich.getByText("相同𠮷文。", { exact: true }).last(), "文");
+  await page.keyboard.insertText("字");
+  const expected = raw.replace("分享方法", "分享思路").replace(/文。(\r\n)$/, "字。$1");
+  const draft = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(
+          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
+        ).draft,
+    );
+  await expect.poll(draft).toBe(expected);
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await button("插入表格").click();
+  const table = rich.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(3);
+  await table.getByRole("cell").first().click();
+  await button("下方插入行").click();
+  await expect(table.getByRole("row")).toHaveCount(4);
+  await button("右侧插入列").click();
+  await expect(table.getByRole("columnheader")).toHaveCount(4);
+  await page.keyboard.insertText("表内文字");
+  await button("分屏预览").click();
+  await expect(page.getByLabel("实时预览").getByRole("cell", { name: "表内文字" })).toBeVisible();
 });
