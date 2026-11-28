@@ -50,16 +50,22 @@ export default withInlineEditor(defineConfig({ srcDir: 'docs' }), {
 要把按钮放在侧栏，可在 `aside-outline-after` 插槽放一个带模板引用的容器，把元素传给 `<InlineEditor :trigger-target="editorAside" />`。工作区在正文栏打开。侧栏收起时，按钮回到组件的挂载位置。
 
 ```ts
-import { h } from 'vue'
+import { defineAsyncComponent, h } from 'vue'
 import DefaultTheme from 'vitepress/theme'
-import { InlineEditor } from 'vitepress-inline-editor/vue'
-import 'vitepress-inline-editor/style.css'
+
+const InlineEditor = defineAsyncComponent(() =>
+  import('vitepress-inline-editor/vue').then(module => module.InlineEditor)
+)
 
 export default {
   extends: DefaultTheme,
   Layout: () => h(DefaultTheme.Layout, null, { 'doc-before': () => h(InlineEditor) }),
 }
 ```
+
+有编辑开关的主题可用 `v-if` 同时判断开关和 `page.inlineEditor`，条件成立时才渲染异步组件。显示入口会加载按钮样式，点击「编辑此页」才加载 Milkdown、工作区样式、KaTeX 和文章原稿，首次切换到源码或分屏时加载源码编辑器。投稿登录返回时会恢复工作区。构建时写入页面的原稿路径、修订号和图片、公式标记用于还原站点原有排版。
+
+组件在挂载时添加样式并在卸载时移除，支持 Vite 的 `meta[property="csp-nonce"]`。要求全部样式由外部样式表提供的站点，可以在主题中显式导入 `vitepress-inline-editor/style.css`。
 
 ## 用 GitHub App 开 PR
 

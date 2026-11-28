@@ -1,5 +1,36 @@
 import { expect, test } from "@playwright/test";
 
+test("workspace styles and formula fonts follow the editor lifecycle", async ({ page }) => {
+  await page.goto("/guide");
+  const edit = page.getByRole("button", { name: "编辑此页" });
+  await expect(edit).toBeVisible();
+  const workspaceNonces = () =>
+    page.evaluate(() =>
+      Array.from(document.head.querySelectorAll("style"))
+        .filter((style) => style.textContent.includes(".vpie-workspace"))
+        .map((style) => style.nonce),
+    );
+  await expect.poll(workspaceNonces).toEqual([]);
+  await page.evaluate(() => {
+    const meta = document.createElement("meta");
+    meta.setAttribute("property", "csp-nonce");
+    meta.nonce = "test-editor-nonce";
+    document.head.append(meta);
+  });
+
+  await edit.click();
+  await expect(page.getByRole("textbox", { name: "文章正文" })).toBeVisible();
+  await expect.poll(workspaceNonces).toEqual(["test-editor-nonce"]);
+  const fonts = await page.evaluate(async () =>
+    (await document.fonts.load("16px KaTeX_Main", "x")).map((font) => font.status),
+  );
+  expect(fonts).toContain("loaded");
+
+  await page.getByRole("button", { name: "关闭编辑" }).click();
+  await expect(edit).toBeVisible();
+  await expect.poll(workspaceNonces).toEqual([]);
+});
+
 async function selectText(locator, text, length = text.length) {
   await locator.evaluate(
     (el, { text, length }) => {

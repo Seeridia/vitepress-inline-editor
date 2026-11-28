@@ -1,6 +1,5 @@
 import MarkdownIt from "markdown-it";
 import { tex } from "@mdit/plugin-tex";
-import "katex/dist/katex.min.css";
 import { parseFragment, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { frontmatterEnd } from "../markdown/document.js";
 import { typesetFormula } from "../markdown/formula.js";

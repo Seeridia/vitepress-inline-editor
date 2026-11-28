@@ -1,6 +1,6 @@
 {
   "name": "vitepress-inline-editor",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0-beta.3",
   "description": "Edit VitePress articles in place and submit Markdown changes for review.",
   "repository": {
     "type": "git",
@@ -13,6 +13,7 @@
   "type": "module",
   "files": [
     "dist",
+    "style.css",
     "bin",
     "docs",
     "README.md"
@@ -30,7 +31,7 @@
       "types": "./dist/vue/index.d.ts",
       "import": "./dist/vue/index.js"
     },
-    "./style.css": "./dist/vue/style.css",
+    "./style.css": "./style.css",
     "./preview": {
       "types": "./dist/preview/index.d.ts",
       "import": "./dist/preview/index.js"

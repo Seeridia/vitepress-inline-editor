@@ -1,0 +1,6 @@
+@import "./dist/vue/style.css";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --vpie-static-styles: 1;
+}

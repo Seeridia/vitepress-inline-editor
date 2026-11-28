@@ -1,0 +1,17 @@
+.vpie-entry {
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-base, system-ui);
+}
+.vpie-trigger {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  margin: 4px 0 18px;
+}
+.vpie-trigger:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}

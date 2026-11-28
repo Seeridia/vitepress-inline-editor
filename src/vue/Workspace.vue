@@ -18,7 +18,11 @@ import FormulaDialog from "./FormulaDialog.vue";
 import type { FormatAction, FormatState, FormulaRequest } from "./format";
 import type { EditorAccountClient, PageEditorData, Review, SourceFile } from "../shared/types.js";
 import { contributorFrom } from "../shared/contributor.js";
+import katexStyles from "katex/dist/katex.min.css?inline";
+import workspaceStyles from "./style.css?inline";
+import { useEditorStyles } from "./use-editor-styles";
 
+useEditorStyles(workspaceStyles + "\n" + katexStyles);
 const SourceEditor = defineAsyncComponent(() => import("./SourceEditor.vue"));
 const props = defineProps<{
   meta: PageEditorData;

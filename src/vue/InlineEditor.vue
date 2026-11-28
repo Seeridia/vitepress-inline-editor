@@ -10,6 +10,9 @@ import {
 } from "vue";
 import { useData } from "vitepress";
 import type { EditorAccountClient, PageEditorData } from "../shared/types.js";
+import triggerStyles from "./trigger.css?inline";
+import { useEditorStyles } from "./use-editor-styles";
+useEditorStyles(triggerStyles);
 const Workspace = defineAsyncComponent(() => import("./Workspace.vue"));
 const props = defineProps<{
   contentSelector?: string;
