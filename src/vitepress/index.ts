@@ -4,12 +4,14 @@ import { relative, resolve, sep } from "node:path";
 import type { UserConfig } from "vitepress";
 import { allowedFiles, commitId } from "../shared/paths.js";
 import type { PageEditorData } from "../shared/types.js";
+import { writePreviewSource } from "./preview.js";
 
 export interface InlineEditorOptions {
   repoRoot: string;
   include: string[];
   revision?: string;
   apiBase?: string;
+  staticPreview?: { repository: string; branch: string };
 }
 
 // Keep the lazy Vue modules at their package URLs. A later Vite dev optimization
@@ -117,6 +119,15 @@ export function withInlineEditor<T>(
         if (previous instanceof Promise) return previous.then(annotate);
         annotate();
       },
+    },
+    async transformHtml(html, id, context) {
+      const output = await config.transformHtml?.(html, id, context);
+      const page = context.pageData as typeof context.pageData & { inlineEditor?: PageEditorData };
+      const meta = page.inlineEditor;
+      if (options.staticPreview && meta?.revision === revision && accepts(meta.path)) {
+        await writePreviewSource(root, context.siteConfig.outDir, meta, options.staticPreview);
+      }
+      return output;
     },
     async transformPageData(page, context) {
       const previous = await originalHook?.(page, context);

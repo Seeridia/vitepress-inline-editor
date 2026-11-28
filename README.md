@@ -30,7 +30,7 @@ pnpm run build
 pnpm pack --pack-destination /tmp
 
 # 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.2.tgz
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.3.tgz
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
@@ -123,6 +123,10 @@ pnpm run playground:build
 - [架构与接口](docs/architecture.md)
 - [技术选型与验证记录](docs/technology.md)
 - [实施计划与验收](docs/implementation-plan.md)
+
+### 分支预览
+
+纯静态预览构建可给 `withInlineEditor` 传入 `staticPreview: { repository, branch }`。构建从 Git 读取可编辑文章在页面提交中的原始字节，将每篇原稿存为独立资源。在 Cloudflare Worker 的 `fetch(request, env)` 中调用 `serveEditorPreview(request, env.ASSETS)`，从 `vitepress-inline-editor/preview` 导入该函数。如使用自定义 `apiBase`，将同一路径作为第三个参数传入。预览支持三种编辑模式、本地草稿和差异检查。正式站点沿用投稿 API。
 
 ### 接入站点账号
 

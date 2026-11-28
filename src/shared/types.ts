@@ -5,6 +5,7 @@ export interface PageEditorData {
 }
 
 export interface SourceFile {
+  draftOnly?: boolean;
   requiresContributor?: boolean;
   requiresAccount?: boolean;
   headRevision?: string;

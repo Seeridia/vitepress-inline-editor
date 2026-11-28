@@ -45,6 +45,7 @@ const visual = shallowRef<InstanceType<typeof VisualEditor>>(),
   heading = ref<HTMLElement>();
 const assets = readAssets(props.article);
 const needsContributor = ref(false);
+const draftOnly = ref(false);
 const accountEnabled = ref(false);
 const needsName = ref(false);
 const profileUrl = ref("");
@@ -127,10 +128,11 @@ async function load() {
   try {
     const file = await getSource(props.meta.revision);
     if (abort.signal.aborted) return;
+    draftOnly.value = file.draftOnly === true;
     accountEnabled.value = file.requiresAccount === true;
     needsContributor.value =
       Boolean(file.requiresContributor) && !props.account && !accountEnabled.value;
-    if (props.requireContributor && !file.requiresContributor)
+    if (!draftOnly.value && props.requireContributor && !file.requiresContributor)
       throw new Error("站点尚未接通投稿署名服务。");
     if (needsContributor.value) {
       try {
@@ -171,7 +173,7 @@ async function load() {
     }
     source.value = initial;
     draft.value = text;
-    if (props.resuming && changed.value) {
+    if (!draftOnly.value && props.resuming && changed.value) {
       checking.value = true;
       if (props.account && accountEnabled.value) {
         try {
@@ -217,7 +219,7 @@ function receiptLink(value: unknown) {
   }
 }
 async function submit() {
-  if (!source.value || submitting.value || !changed.value || latest.value) return;
+  if (draftOnly.value || !source.value || submitting.value || !changed.value || latest.value) return;
   if (Boolean(props.account) !== accountEnabled.value) {
     error.value = "站点尚未接通账号投稿服务，草稿已保留。";
     return;
@@ -355,6 +357,7 @@ onBeforeUnmount(() => {
       </p>
     </template>
     <template v-else-if="source">
+      <p v-if="draftOnly" class="vpie-hint">开发预览仅支持本地草稿和差异检查。</p>
       <fieldset :disabled="submitting" class="vpie-fieldset">
         <div class="vpie-bar">
           <div role="group" aria-label="编辑视图" class="vpie-modes">
@@ -417,7 +420,7 @@ onBeforeUnmount(() => {
             <input v-model="username" required maxlength="80" autocomplete="nickname" />
           </label>
           <button type="button" @click="checking = false">继续编辑</button>
-          <button type="submit" class="vpie-primary" :disabled="!changed || !!latest">
+          <button v-if="!draftOnly" type="submit" class="vpie-primary" :disabled="!changed || !!latest">
             {{ submitting ? "正在提交…" : account ? "确认投稿" : "提交修改" }}
           </button>
         </form>

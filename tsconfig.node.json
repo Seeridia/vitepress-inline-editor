@@ -17,6 +17,7 @@
   "include": [
     "src/vitepress/**/*.ts",
     "src/server/**/*.ts",
+    "src/preview/**/*.ts",
     "src/shared/**/*.ts",
     "src/markdown/**/*.ts"
   ]
