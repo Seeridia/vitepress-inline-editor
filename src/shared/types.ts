@@ -6,6 +6,7 @@ export interface PageEditorData {
 
 export interface SourceFile {
   requiresContributor?: boolean;
+  requiresAccount?: boolean;
   headRevision?: string;
   path: string;
   baseCommit: string;
@@ -28,4 +29,11 @@ export interface Review {
   url: string;
   state: string;
   provider: "github" | "local";
+}
+
+/** Host-provided, only invoked as part of an explicit submission. */
+export interface EditorAccountClient {
+  signIn(returnTo: string): void | Promise<void>;
+  current(): Promise<{ name: string | null } | null>;
+  setName(name: string): Promise<void>;
 }

@@ -1,12 +1,38 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import {
+  defineAsyncComponent,
+  nextTick,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { useData } from "vitepress";
-import type { PageEditorData } from "../shared/types.js";
+import type { EditorAccountClient, PageEditorData } from "../shared/types.js";
 const Workspace = defineAsyncComponent(() => import("./Workspace.vue"));
-const props = defineProps<{ contentSelector?: string; requireContributor?: boolean }>();
+const props = defineProps<{
+  contentSelector?: string;
+  requireContributor?: boolean;
+  account?: EditorAccountClient;
+}>();
 const { page } = useData();
 const trigger = ref<HTMLButtonElement>();
 const opened = ref(false);
+const resuming = ref(false);
+function resumeKey() {
+  return "vpie.login:" + page.value.relativePath;
+}
+onMounted(() => {
+  try {
+    if (props.account && metadata() && sessionStorage.getItem(resumeKey()) === location.pathname) {
+      resuming.value = true;
+      open();
+    }
+  } catch {
+    /* Drafts may still be edited without browser storage. */
+  }
+});
 const article = shallowRef<HTMLElement | null>(null);
 let formerlyHidden = false,
   scroll = 0;
@@ -24,6 +50,10 @@ function restore() {
   article.value = null;
 }
 function close() {
+  resuming.value = false;
+  try {
+    sessionStorage.removeItem(resumeKey());
+  } catch {}
   opened.value = false;
   restore();
   void nextTick(() => {
@@ -34,6 +64,7 @@ function close() {
 watch(
   () => page.value.relativePath,
   () => {
+    resuming.value = false;
     opened.value = false;
     restore();
   },
@@ -55,6 +86,9 @@ function metadata(): PageEditorData | undefined {
       :meta="metadata()!"
       :article="article"
       :require-contributor="requireContributor"
+      :account="account"
+      :resuming="resuming"
+      :resume-key="resumeKey()"
       @ready="article && (article.hidden = true)"
       @close="close"
     />

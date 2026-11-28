@@ -30,7 +30,7 @@ pnpm run build
 pnpm pack --pack-destination /tmp
 
 # 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.1.tgz
+pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.2.tgz
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
@@ -123,3 +123,9 @@ pnpm run playground:build
 - [架构与接口](docs/architecture.md)
 - [技术选型与验证记录](docs/technology.md)
 - [实施计划与验收](docs/implementation-plan.md)
+
+### 接入站点账号
+
+站点要求登录后投稿时设置 `EDITOR_REQUIRE_ACCOUNT=true`，缺少身份服务时启动会报错。设置 `EDITOR_ACCOUNT_URL` 指向与贡献记录服务同源的私有身份接口。用 `EDITOR_ACCOUNT_COOKIE` 指定站点的读者会话 Cookie 名。命令行适配器仅转发该 Cookie，以服务凭据调用该接口。200 返回服务端确认的 `accountId`、`name`、`email`，可带同源的 `profileUrl`、`submissionsUrl`。401 表示需要登录，428 表示需要设置公开署名。自定义后端可直接提供 `submissionAccount(request)` 和 `recordContribution(entry)`。
+
+宿主向 `InlineEditor` 传入 `account`，实现 `signIn(returnTo)`、`current()` 和 `setName(name)`。只有实际提交才会引导登录。重定向之前保留草稿和提交编号，返回文章后恢复差异供读者确认。读取原文和预览可以匿名进行。其他接入方式仍可使用原有的署名表单。

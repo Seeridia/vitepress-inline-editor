@@ -63,7 +63,13 @@ async function setup(t, attribution = {}) {
         body: JSON.stringify(body),
       }),
     );
-  return { post, draft, store, root, cache, git, base, original };
+  const newSession = async () => {
+    const source = await handler(
+      new Request(origin + "/api/editor/source?path=note.md&revision=" + base),
+    );
+    return source.headers.get("set-cookie").split(";")[0];
+  };
+  return { post, draft, store, root, cache, git, base, original, newSession };
 }
 test("requires valid private attribution before opening a PR and binds it to retries", async (t) => {
   let entry;
@@ -183,4 +189,78 @@ test("unrelated changes on the target branch survive a reader submission", async
     git("--git-dir", join(cache, "reviews.git"), "diff", "--name-only", "main", ref),
     draft.path,
   );
+});
+
+test("account submissions read anonymously, bind to the verified account and retry after a new login", async (t) => {
+  let identity = null;
+  const records = [];
+  const { post, draft, newSession } = await setup(t, {
+    submissionAccount: async () => identity,
+    recordContribution: (entry) => records.push(entry),
+  });
+  assert.equal((await post()).status, 401);
+  assert.equal(records.length, 0);
+  identity = "name_required";
+  assert.equal((await post()).status, 428);
+  identity = {
+    name: "读者",
+    email: "first@example.test",
+    accountId: "reader-id",
+    profileUrl: "/u/reader",
+  };
+  const first = await post({
+    ...draft,
+    contributor: { name: "表单", email: "unused@example.test" },
+  });
+  assert.equal(first.status, 201);
+  const receipt = await first.json();
+  assert.equal(receipt.profileUrl, "/u/reader");
+  assert.equal(records[0].contributor.accountId, "reader-id");
+  assert.equal(records[0].contributor.name, "读者");
+  assert.ok(!JSON.stringify(receipt).includes("@"));
+  identity = { ...identity, name: "新署名", email: "second@example.test" };
+  const retry = await post(draft, { cookie: await newSession() });
+  assert.equal(retry.status, 200);
+  assert.deepEqual((await retry.json()).review, receipt.review);
+  assert.equal(records.length, 1);
+});
+
+test("the account-only CLI requires a resolver and forwards just the configured reader cookie", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const { contributionOptions } = await import("../bin/http.mjs");
+  assert.throws(
+    () => contributionOptions({ EDITOR_REQUIRE_ACCOUNT: "true" }),
+    /EDITOR_ACCOUNT_URL/,
+  );
+  const received = [];
+  const service = createServer((req, res) => {
+    received.push({ cookie: req.headers.cookie, authorization: req.headers.authorization });
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end("{}");
+  });
+  service.listen(0, "127.0.0.1");
+  await once(service, "listening");
+  t.after(() => {
+    service.closeAllConnections();
+    return new Promise((resolve) => service.close(resolve));
+  });
+  const base = "http://127.0.0.1:" + service.address().port;
+  const options = contributionOptions({
+    EDITOR_ACCOUNT_URL: base + "/identity",
+    EDITOR_CONTRIBUTIONS_URL: base + "/record",
+    EDITOR_ACCOUNT_COOKIE: "reader",
+    EDITOR_CONTRIBUTIONS_TOKEN: "local-test",
+  });
+  assert.equal(
+    await options.submissionAccount(
+      new Request(base, {
+        headers: { cookie: "unrelated=n; reader=reader-session; admin=private" },
+      }),
+    ),
+    null,
+  );
+  assert.deepEqual(received, [
+    { cookie: "reader=reader-session", authorization: "Bearer local-test" },
+  ]);
 });

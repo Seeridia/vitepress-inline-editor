@@ -84,7 +84,8 @@ export function localRepository(root, cache, branch) {
     openReview(ref) {
       const oid = head(ref);
       git(["update-ref", reviewRef(ref), oid, "0".repeat(40)]);
-      return result(ref, oid);
+      const { digest: _digest, ...review } = result(ref, oid);
+      return review;
     },
     patch(id) {
       if (!/^[a-f0-9]{40}$/.test(id)) return null;

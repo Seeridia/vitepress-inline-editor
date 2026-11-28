@@ -11,6 +11,11 @@ export type { Contributor };
 export interface ResolvedContributor extends Contributor {
   accountId?: string;
 }
+export interface SubmissionAccount extends ResolvedContributor {
+  accountId: string;
+  profileUrl?: string;
+  submissionsUrl?: string;
+}
 export interface Contribution {
   repository: string;
   branch: string;
@@ -26,6 +31,7 @@ export interface EditorServerOptions {
   sessionSecret: string;
   githubApp: GitHubAppCredentials;
   authorize?: (request: Request) => boolean | Promise<boolean>;
+  submissionAccount?: (request: Request) => Promise<SubmissionAccount | null | "name_required">;
   recordContribution?: (entry: Contribution) => Promise<void> | void;
   resolveContributor?: (
     request: Request,
@@ -86,6 +92,8 @@ export function createEditorHandler(options: EditorServerOptions) {
 
 /** Also used by the isolated local playground. */
 export function createRepositoryHandler(options: HandlerOptions, store: Repository) {
+  if (options.submissionAccount && !options.recordContribution)
+    throw new Error("Account submissions require a contribution recorder");
   const accepts = allowedFiles(options.include);
   const origin = new URL(options.origin).origin;
   if (
@@ -159,6 +167,7 @@ export function createRepositoryHandler(options: HandlerOptions, store: Reposito
             repository: options.repository,
             branch: options.branch,
             requiresContributor: Boolean(options.recordContribution),
+            requiresAccount: Boolean(options.submissionAccount),
           },
           200,
           headers,
@@ -171,25 +180,39 @@ export function createRepositoryHandler(options: HandlerOptions, store: Reposito
       rateLimit(session);
       const { contributor: claimed, ...draft } = await submissionBody(request);
       if (!accepts(draft.path)) throw new HttpError(403, "forbidden_path", "文章不在可编辑范围内");
+      const account = await options.submissionAccount?.(request);
+      if (account === null) throw new HttpError(401, "login_required", "请登录后确认投稿");
+      if (account === "name_required") throw new HttpError(428, "name_required", "请确认公开署名");
+      if (options.submissionAccount && (!account?.accountId || !contributorFrom(account)))
+        throw new HttpError(503, "identity_unavailable", "暂时无法确认投稿身份");
+      const owner = account ? { accountId: account.accountId } : session;
       const ref =
         "editor/" +
-        sign(
-          JSON.stringify([options.repository, options.branch, session, draft.submissionId]),
-        ).slice(0, 40);
+        sign(JSON.stringify([options.repository, options.branch, owner, draft.submissionId])).slice(
+          0,
+          40,
+        );
       let attribution;
       const record = options.recordContribution;
       if (record) {
-        const entered = contributorFrom(claimed);
+        const entered = account ?? contributorFrom(claimed);
         if (!entered) throw new HttpError(422, "invalid_contributor", "请填写用户名和有效邮箱");
-        const resolved = options.resolveContributor
-          ? await options.resolveContributor(request, entered)
-          : entered;
+        const resolved =
+          !account && options.resolveContributor
+            ? await options.resolveContributor(request, entered)
+            : entered;
         const identity = contributorFrom(resolved);
         if (!identity) throw new HttpError(422, "invalid_contributor", "投稿署名无效");
         const accountId = (resolved as ResolvedContributor).accountId;
         const contributor: ResolvedContributor = accountId ? { ...identity, accountId } : identity;
         attribution = {
-          tag: sign(JSON.stringify([ref, contributor.name, contributor.email, accountId ?? null])),
+          tag: sign(
+            JSON.stringify(
+              account
+                ? [ref, account.accountId]
+                : [ref, contributor.name, contributor.email, accountId ?? null],
+            ),
+          ),
           record: () =>
             record({
               repository: options.repository,
@@ -201,7 +224,15 @@ export function createRepositoryHandler(options: HandlerOptions, store: Reposito
         };
       }
       const result = await submit(store, options.branch, ref, draft, attribution);
-      return json(result.body, result.status);
+      const body =
+        account && "review" in result.body
+          ? {
+              ...result.body,
+              profileUrl: account.profileUrl,
+              submissionsUrl: account.submissionsUrl,
+            }
+          : result.body;
+      return json(body, result.status);
     } catch (e) {
       if (e instanceof HttpError)
         return json({ code: e.code, message: e.message, ...e.details }, e.status);

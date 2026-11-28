@@ -12,7 +12,7 @@ import {
 import { applyPatch, createPatch, diffLines } from "diff";
 import { readAssets, renderArticle } from "./preview";
 import VisualEditor from "./VisualEditor.vue";
-import type { PageEditorData, Review, SourceFile } from "../shared/types.js";
+import type { EditorAccountClient, PageEditorData, Review, SourceFile } from "../shared/types.js";
 import { contributorFrom } from "../shared/contributor.js";
 
 const SourceEditor = defineAsyncComponent(() => import("./SourceEditor.vue"));
@@ -20,6 +20,9 @@ const props = defineProps<{
   meta: PageEditorData;
   article: HTMLElement | null;
   requireContributor?: boolean;
+  account?: EditorAccountClient;
+  resuming?: boolean;
+  resumeKey: string;
 }>();
 const emit = defineEmits<{ ready: []; close: [] }>();
 type Mode = "visual" | "source" | "split";
@@ -42,6 +45,10 @@ const visual = shallowRef<InstanceType<typeof VisualEditor>>(),
   heading = ref<HTMLElement>();
 const assets = readAssets(props.article);
 const needsContributor = ref(false);
+const accountEnabled = ref(false);
+const needsName = ref(false);
+const profileUrl = ref("");
+const submissionsUrl = ref("");
 const username = ref("");
 const email = ref("");
 const profileKey = "vpie.contributor";
@@ -80,7 +87,7 @@ const rebased = computed(() => {
   return applyPatch(latest.value.markdown, patch, { fuzzFactor: 0 });
 });
 function persist() {
-  if (!key || !source.value) return;
+  if (!key || !source.value) return false;
   try {
     if (!changed.value && !requestId) localStorage.removeItem(key);
     else
@@ -88,8 +95,10 @@ function persist() {
         key,
         JSON.stringify({ source: source.value, draft: draft.value, requestId, requestText }),
       );
+    return true;
   } catch {
     notice.value = "浏览器无法保存草稿，关闭前请复制文本。";
+    return false;
   }
 }
 watch(
@@ -118,8 +127,10 @@ async function load() {
   try {
     const file = await getSource(props.meta.revision);
     if (abort.signal.aborted) return;
-    needsContributor.value = Boolean(file.requiresContributor);
-    if (props.requireContributor && !needsContributor.value)
+    accountEnabled.value = file.requiresAccount === true;
+    needsContributor.value =
+      Boolean(file.requiresContributor) && !props.account && !accountEnabled.value;
+    if (props.requireContributor && !file.requiresContributor)
       throw new Error("站点尚未接通投稿署名服务。");
     if (needsContributor.value) {
       try {
@@ -160,6 +171,17 @@ async function load() {
     }
     source.value = initial;
     draft.value = text;
+    if (props.resuming && changed.value) {
+      checking.value = true;
+      if (props.account && accountEnabled.value) {
+        try {
+          const profile = await props.account.current();
+          needsName.value = profile?.name === null;
+        } catch {
+          notice.value = "已恢复草稿，可重新确认投稿。";
+        }
+      }
+    }
     emit("ready");
     await nextTick();
     heading.value?.focus({ preventScroll: true });
@@ -185,8 +207,21 @@ function inspect() {
   checking.value = true;
   error.value = "";
 }
+function receiptLink(value: unknown) {
+  if (typeof value !== "string" || !value.startsWith("/")) return "";
+  try {
+    const url = new URL(value, location.origin);
+    return url.origin === location.origin ? url.href : "";
+  } catch {
+    return "";
+  }
+}
 async function submit() {
-  if (!source.value || submitting.value) return;
+  if (!source.value || submitting.value || !changed.value || latest.value) return;
+  if (Boolean(props.account) !== accountEnabled.value) {
+    error.value = "站点尚未接通账号投稿服务，草稿已保留。";
+    return;
+  }
   const contributor = needsContributor.value
     ? contributorFrom({ name: username.value, email: email.value })
     : undefined;
@@ -210,6 +245,10 @@ async function submit() {
   }
   persist();
   try {
+    if (needsName.value && props.account) {
+      await props.account.setName(username.value.trim());
+      needsName.value = false;
+    }
     const { path, baseCommit, baseBlob } = source.value;
     const response = await fetch(props.meta.apiBase + "submissions", {
       method: "POST",
@@ -227,11 +266,26 @@ async function submit() {
     });
     const result = await response.json();
     if (!response.ok) {
+      if (props.account && response.status === 401 && result.code === "login_required") {
+        if (!persist()) throw new Error("无法保存草稿，请先允许浏览器存储。");
+        sessionStorage.setItem(props.resumeKey, location.pathname);
+        await props.account.signIn(location.pathname + location.search + location.hash);
+        return;
+      }
+      if (props.account && response.status === 428 && result.code === "name_required") {
+        needsName.value = true;
+        return;
+      }
       if (result.code === "stale_source" && result.latestRevision)
         latest.value = await getSource(result.latestRevision);
       throw new Error(result.message ?? "提交失败，请重试");
     }
     review.value = result.review;
+    profileUrl.value = receiptLink(result.profileUrl);
+    submissionsUrl.value = receiptLink(result.submissionsUrl);
+    try {
+      sessionStorage.removeItem(props.resumeKey);
+    } catch {}
     notice.value = review.value ? "已提交，等待审阅。" : "没有需要提交的改动。";
     checking.value = false;
     requestId = "";
@@ -295,6 +349,10 @@ onBeforeUnmount(() => {
       <a :href="review.url" target="_blank" rel="noopener"
         >{{ review.provider === "local" ? "查看本地审阅稿" : "查看 PR #" + review.number }} ↗</a
       >
+      <p v-if="profileUrl || submissionsUrl" class="vpie-bar">
+        <a v-if="profileUrl" :href="profileUrl" target="_self">我的主页</a>
+        <a v-if="submissionsUrl" :href="submissionsUrl" target="_self">我的投稿</a>
+      </p>
     </template>
     <template v-else-if="source">
       <fieldset :disabled="submitting" class="vpie-fieldset">
@@ -354,9 +412,13 @@ onBeforeUnmount(() => {
             /></label>
             <p>合并后公开显示用户名。邮箱用于归集投稿，署名信息会记在此浏览器中。</p>
           </fieldset>
+          <label v-if="needsName" class="vpie-byline"
+            >公开署名
+            <input v-model="username" required maxlength="80" autocomplete="nickname" />
+          </label>
           <button type="button" @click="checking = false">继续编辑</button>
           <button type="submit" class="vpie-primary" :disabled="!changed || !!latest">
-            {{ submitting ? "正在提交…" : "提交修改" }}
+            {{ submitting ? "正在提交…" : account ? "确认投稿" : "提交修改" }}
           </button>
         </form>
         <div v-else-if="mode === 'visual'">
