@@ -13,10 +13,14 @@ import {
 } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 
-import type { FormatAction, FormatState } from "./format";
+import type { FormatAction, FormatState, FormulaRequest } from "./format";
 
 const props = defineProps<{ modelValue: string }>();
-const emit = defineEmits<{ "update:modelValue": [value: string]; state: [FormatState] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+  state: [FormatState];
+  formula: [FormulaRequest];
+}>();
 const root = ref<HTMLElement>();
 let view: EditorView | undefined;
 let raw = props.modelValue;
@@ -44,6 +48,32 @@ function format(action: FormatAction) {
   const { state } = view,
     { from, to } = state.selection.main,
     { doc } = state;
+  if (action === "formula") {
+    const selected = doc.sliceString(from, to);
+    emit("formula", {
+      value: selected,
+      display: selected.includes("\n"),
+      editing: false,
+      allowBlock: true,
+      focus: () => view?.focus(),
+      apply(value, display) {
+        if (!view || view.state.doc !== doc) return;
+        const before = doc.sliceString(Math.max(0, from - 2), from);
+        const after = doc.sliceString(to, Math.min(doc.length, to + 2));
+        const padBefore =
+          !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+        const padAfter =
+          !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+        const insert = display ? padBefore + "$$\n" + value + "\n$$" + padAfter : "$" + value + "$";
+        view.dispatch({
+          changes: { from, to, insert },
+          selection: { anchor: from + insert.length },
+          scrollIntoView: true,
+        });
+      },
+    });
+    return;
+  }
   if (action === "undo" || action === "redo") (action === "undo" ? undo : redo)(view);
   else if (action === "bold" || action === "italic") {
     const mark = action === "bold" ? "**" : "*",

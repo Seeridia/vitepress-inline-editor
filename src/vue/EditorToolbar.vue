@@ -6,6 +6,7 @@ import {
   ListOrdered,
   TextQuote,
   Table,
+  Sigma,
   Undo2,
   Redo2,
   Columns2,
@@ -43,6 +44,7 @@ const tools = [
   { id: "ordered", label: "有序列表", icon: ListOrdered },
   { id: "quote", label: "引用", icon: TextQuote },
   { id: "table", label: "插入表格", icon: Table },
+  { id: "formula", label: "插入公式", icon: Sigma },
 ] as const;
 function changeHeading(e: Event) {
   const select = e.target as HTMLSelectElement;
@@ -94,7 +96,9 @@ function changeHeading(e: Event) {
             :title="item.label"
             :aria-label="item.label"
             :aria-pressed="
-              item.id === 'table' ? undefined : (state?.active.includes(item.id) ?? false)
+              item.id === 'table' || item.id === 'formula'
+                ? undefined
+                : (state?.active.includes(item.id) ?? false)
             "
             :disabled="!state || state.plainCell"
             @mousedown.prevent

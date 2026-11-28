@@ -1,9 +1,9 @@
 import MarkdownIt from "markdown-it";
-import katex from "katex";
-import "katex/contrib/mhchem";
+import { tex } from "@mdit/plugin-tex";
 import "katex/dist/katex.min.css";
 import { parseFragment, type DefaultTreeAdapterTypes as Tree } from "parse5";
 import { frontmatterEnd } from "../markdown/document.js";
+import { typesetFormula } from "../markdown/formula.js";
 
 export interface SiteAssets {
   images: Map<string, string>;
@@ -27,12 +27,8 @@ const esc = md.utils.escapeHtml;
 export function renderMath(value: string, display: boolean, assets: SiteAssets) {
   return (
     assets.math.get((display ? "block:" : "inline:") + value.trim()) ??
-    katex.renderToString(value.trim(), {
-      displayMode: display,
-      throwOnError: false,
-      trust: false,
-      strict: "ignore",
-    })
+    typesetFormula(value.trim(), display).html ??
+    '<code class="vpie-opaque">' + esc(value) + "</code>"
   );
 }
 export function imageUrl(src: string, assets: SiteAssets) {
@@ -126,20 +122,7 @@ md.renderer.rules.html_inline = md.renderer.rules.html_block = (
   _options,
   env: SiteAssets,
 ) => renderHostHtml(tokens[i].content, env);
-md.inline.ruler.before("escape", "editor-math", (state, silent) => {
-  if (state.src[state.pos] !== "$") return false;
-  const m = /^(\$\$?)(?!\s*$)([\s\S]+?)\1/.exec(state.src.slice(state.pos));
-  if (!m) return false;
-  if (!silent) {
-    const t = state.push("vpie_math", "", 0);
-    t.content = m[2];
-    t.markup = m[1];
-  }
-  state.pos += m[0].length;
-  return true;
-});
-md.renderer.rules.vpie_math = (tokens, i, _opts, assets: SiteAssets) =>
-  renderMath(tokens[i].content, tokens[i].markup === "$$", assets);
+md.use(tex, { render: renderMath });
 const image = md.renderer.rules.image!;
 md.renderer.rules.image = (tokens, i, options, env: SiteAssets, self) => {
   tokens[i].attrSet("src", imageUrl(tokens[i].attrGet("src") ?? "", env));

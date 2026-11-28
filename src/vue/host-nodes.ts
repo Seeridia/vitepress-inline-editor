@@ -7,9 +7,19 @@ import { readHtmlTable, replaceCellContents, type HtmlTable } from "../markdown/
 import { editedFragment } from "../markdown/document.js";
 import { renderMath, type SiteAssets } from "./preview";
 
-function convertHostNodes(node: MarkdownNode) {
+function convertHostNodes(node: MarkdownNode, source: string) {
   const children = node.children as MarkdownNode[] | undefined;
   if (!children) return;
+  // VitePress also renders a single-line $$...$$ paragraph as display math.
+  if (node.type === "paragraph" && children.length === 1 && children[0].type === "inlineMath") {
+    const pos = children[0].position;
+    if (pos && /^\$\$[^$\r\n]+\$\$$/.test(source.slice(pos.start.offset, pos.end.offset))) {
+      node.type = "math";
+      node.value = children[0].value;
+      delete node.children;
+      return;
+    }
+  }
   if (node.type === "paragraph" && children.length === 1 && children[0].type === "html") {
     const raw = String(children[0].value);
     const table = readHtmlTable(raw);
@@ -35,11 +45,11 @@ function convertHostNodes(node: MarkdownNode) {
       if (!inline.length) children.shift();
     }
   }
-  children.forEach(convertHostNodes);
+  children.forEach((child) => convertHostNodes(child, source));
 }
 const hostSyntax = $remark(
   "editorHostSyntax",
-  () => () => (tree) => convertHostNodes(tree as MarkdownNode),
+  () => () => (tree, file) => convertHostNodes(tree as MarkdownNode, String(file.value)),
 );
 const mathSyntax = $remark("editorMath", () => remarkMath);
 function mathNode(display: boolean, assets: SiteAssets) {
@@ -51,9 +61,13 @@ function mathNode(display: boolean, assets: SiteAssets) {
     atom: true,
     attrs: { value: { default: "" } },
     toDOM: (node) => {
-      const dom = document.createElement(display ? "div" : "span");
+      const dom = document.createElement("button");
+      dom.type = "button";
       dom.className = display ? "vpie-block-math" : "vpie-inline-math";
       dom.contentEditable = "false";
+      const label = display ? "编辑独立公式" : "编辑行内公式";
+      dom.title = label;
+      dom.setAttribute("aria-label", label + " " + node.attrs.value);
       dom.innerHTML = renderMath(node.attrs.value, display, assets);
       return dom;
     },

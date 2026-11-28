@@ -49,7 +49,7 @@ export async function submit(
       throw new HttpError(
         422,
         "protected_content",
-        "改动涉及受保护的文件头、组件、公式或资源，请保留这些源码",
+        "请检查公式语法，并保留文件头、站点组件和受保护资源的源码",
       );
     const current = head === draft.baseCommit ? file : await store.file(draft.path, head);
     if (current?.blob !== file.blob)

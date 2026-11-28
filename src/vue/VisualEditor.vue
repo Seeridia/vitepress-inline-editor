@@ -28,19 +28,20 @@ import { history, undoCommand, redoCommand } from "@milkdown/kit/plugin/history"
 import { closeHistory, undoDepth, redoDepth } from "@milkdown/kit/prose/history";
 import { lift } from "@milkdown/kit/prose/commands";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
-import { Plugin } from "@milkdown/kit/prose/state";
-import type { EditorView } from "@milkdown/kit/prose/view";
+import { NodeSelection, Plugin } from "@milkdown/kit/prose/state";
+import type { EditorView, NodeViewConstructor } from "@milkdown/kit/prose/view";
 import { $prose } from "@milkdown/kit/utils";
 import { hostNodes } from "./host-nodes";
 import { openRichDocument } from "./rich-document";
 import { imageUrl, renderHostHtml, type SiteAssets } from "./preview";
-import type { FormatAction, FormatState } from "./format";
+import type { FormatAction, FormatState, FormulaRequest } from "./format";
 
 const props = defineProps<{ modelValue: string; assets: SiteAssets }>();
 const emit = defineEmits<{
   "update:modelValue": [string];
   error: [string];
   state: [FormatState];
+  formula: [FormulaRequest];
 }>();
 const root = ref<HTMLElement>();
 let editor: Editor | undefined, projection: ReturnType<typeof openRichDocument> | undefined;
@@ -69,10 +70,52 @@ function selectionState(view: EditorView): FormatState {
     redo: redoDepth(state) > 0,
   };
 }
+function openFormula(view: EditorView, pos?: number) {
+  if (pos !== undefined)
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, pos)));
+  const { state } = view;
+  const node = pos === undefined ? undefined : state.doc.nodeAt(pos);
+  const selection = state.selection;
+  const inTable = selectionState(view).inTable;
+  emit("formula", {
+    value: node ? node.attrs.value : state.doc.textBetween(selection.from, selection.to, "\n"),
+    editing: !!node,
+    display: node?.type.name === "editor_block_math",
+    allowBlock: !inTable,
+    focus: () => {
+      if (!view.isDestroyed) view.focus();
+    },
+    apply(value, display) {
+      if (view.isDestroyed || view.state.doc !== state.doc) return;
+      const tr = closeHistory(view.state.tr);
+      if (pos !== undefined && node) {
+        tr.setNodeMarkup(pos, node.type, { ...node.attrs, value });
+        tr.setSelection(NodeSelection.create(tr.doc, pos));
+      } else {
+        const type = state.schema.nodes[display ? "editor_block_math" : "editor_inline_math"];
+        tr.setSelection(selection).replaceSelectionWith(type.create({ value }));
+      }
+      view.dispatch(tr.scrollIntoView());
+    },
+  });
+}
+const formulaView: NodeViewConstructor = (node, view, getPos) => {
+  const dom = node.type.spec.toDOM!(node) as HTMLButtonElement;
+  dom.onclick = (event) => {
+    event.preventDefault();
+    const pos = getPos();
+    if (pos !== undefined) openFormula(view, pos);
+  };
+  return { dom, stopEvent: () => true };
+};
 function format(action: FormatAction) {
   if (!ready || !editor) return;
   editor.action((ctx) => {
     const view = ctx.get(editorViewCtx);
+    if (action === "formula") {
+      openFormula(view);
+      return;
+    }
     if (action !== "undo" && action !== "redo") view.dispatch(closeHistory(view.state.tr));
     const { state, dispatch } = view,
       { $from } = state.selection;
@@ -175,8 +218,22 @@ onMounted(async () => {
             "aria-multiline": "true",
           },
           scrollMargin: { top: 88, right: 10, bottom: 150, left: 10 },
+          handleKeyDown(view, event) {
+            const selection = view.state.selection;
+            if (
+              event.key === "Enter" &&
+              selection instanceof NodeSelection &&
+              ["editor_inline_math", "editor_block_math"].includes(selection.node.type.name)
+            ) {
+              openFormula(view, selection.from);
+              return true;
+            }
+            return options.handleKeyDown?.call(this, view, event) ?? false;
+          },
           nodeViews: {
             ...options.nodeViews,
+            editor_inline_math: formulaView,
+            editor_block_math: formulaView,
             html: (node) => {
               const dom = document.createElement("span");
               dom.contentEditable = "false";

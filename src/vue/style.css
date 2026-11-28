@@ -71,6 +71,8 @@
   background: var(--vp-c-brand-soft);
 }
 .vpie-document .vpie-block-math {
+  display: block;
+  width: 100%;
   overflow-x: auto;
   text-align: center;
   margin-block: 1rem;
@@ -79,6 +81,93 @@
   display: inline-block;
   vertical-align: baseline;
   white-space: normal;
+}
+.vpie-document button:is(.vpie-inline-math, .vpie-block-math) {
+  padding: 0;
+  color: inherit;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.vpie-document
+  button:is(.vpie-inline-math, .vpie-block-math):is(
+    :hover,
+    :focus-visible,
+    .ProseMirror-selectednode
+  ) {
+  outline: 1px solid var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+.vpie-formula-dialog {
+  box-sizing: border-box;
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font: 14px/1.5 var(--vp-font-family-base, system-ui);
+}
+.vpie-formula-dialog::backdrop {
+  background: rgb(0 0 0 / 42%);
+}
+.vpie-formula-dialog form {
+  display: grid;
+  gap: 12px;
+}
+.vpie-formula-dialog h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.vpie-formula-layout,
+.vpie-formula-actions,
+.vpie-formula-templates {
+  display: flex;
+  gap: 10px;
+}
+.vpie-formula-layout input {
+  appearance: auto;
+  accent-color: var(--vp-c-brand-1);
+}
+.vpie-formula-input textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  resize: vertical;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 5px;
+  font: 14px/1.5 var(--vp-font-family-mono, monospace);
+  background: var(--vp-c-bg);
+  color: inherit;
+}
+.vpie-formula-preview {
+  min-height: 44px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--vp-c-bg-soft);
+}
+.vpie-formula-actions {
+  justify-content: flex-end;
+}
+.vpie-formula-dialog button {
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: var(--vp-c-default-soft);
+  color: inherit;
+}
+.vpie-formula-dialog button[type="submit"] {
+  background: var(--vp-c-brand-3);
+  color: white;
+}
+.vpie-formula-dialog button:disabled {
+  opacity: 0.5;
+}
+.vpie-formula-dialog :focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
 }
 .vpie-document img {
   max-width: 100%;

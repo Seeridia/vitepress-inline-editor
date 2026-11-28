@@ -191,6 +191,21 @@ test("unrelated changes on the target branch survive a reader submission", async
   );
 });
 
+test("a formula submission writes the exact Markdown to its review branch", async (t) => {
+  const { post, draft, git, cache } = await setup(t);
+  const markdown = draft.markdown + "\r\n水是 $\\ce{H2O}$。\r\n\r\n$$\r\nE = mc^2\r\n$$\r\n";
+  const response = await post({ ...draft, markdown });
+  assert.equal(response.status, 201);
+  const { review } = await response.json();
+  const ref = "editor/" + review.url.split("/").at(-1);
+  const stored = execFileSync(
+    "git",
+    ["--git-dir", join(cache, "reviews.git"), "show", ref + ":" + draft.path],
+    { encoding: "utf8" },
+  );
+  assert.equal(stored, markdown);
+});
+
 test("account submissions read anonymously, bind to the verified account and retry after a new login", async (t) => {
   let identity = null;
   const records = [];

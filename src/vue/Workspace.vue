@@ -14,7 +14,8 @@ import { applyPatch, createPatch, diffLines } from "diff";
 import { readAssets, renderArticle } from "./preview";
 import VisualEditor from "./VisualEditor.vue";
 import EditorToolbar from "./EditorToolbar.vue";
-import type { FormatAction, FormatState } from "./format";
+import FormulaDialog from "./FormulaDialog.vue";
+import type { FormatAction, FormatState, FormulaRequest } from "./format";
 import type { EditorAccountClient, PageEditorData, Review, SourceFile } from "../shared/types.js";
 import { contributorFrom } from "../shared/contributor.js";
 
@@ -41,6 +42,12 @@ const latest = shallowRef<SourceFile>(),
   checking = ref(false);
 const formId = useId();
 const formatState = shallowRef<FormatState>();
+const formula = shallowRef<FormulaRequest>();
+function closeFormula() {
+  const target = formula.value;
+  formula.value = undefined;
+  nextTick(() => target?.focus());
+}
 const sourceEditor = shallowRef<InstanceType<typeof SourceEditor>>();
 function format(action: FormatAction) {
   (mode.value === "visual" ? visual.value : sourceEditor.value)?.format(action);
@@ -405,12 +412,18 @@ onBeforeUnmount(() => {
             ref="visual"
             v-model="draft"
             :assets="assets"
+            @formula="formula = $event"
             @state="formatState = $event"
             @error="error = $event"
           />
         </div>
         <div v-else :class="{ 'vpie-split': mode === 'split' }">
-          <SourceEditor ref="sourceEditor" v-model="draft" @state="formatState = $event" />
+          <SourceEditor
+            ref="sourceEditor"
+            v-model="draft"
+            @state="formatState = $event"
+            @formula="formula = $event"
+          />
           <div
             v-if="mode === 'split'"
             class="vp-doc vpie-preview"
@@ -420,6 +433,7 @@ onBeforeUnmount(() => {
         </div>
       </fieldset>
     </template>
+    <FormulaDialog v-if="formula" :target="formula" @close="closeFormula" />
     <EditorToolbar
       :mode="mode"
       :editing="!!source && !checking && !review"

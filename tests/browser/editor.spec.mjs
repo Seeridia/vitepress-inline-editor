@@ -290,3 +290,108 @@ test("callout text, repeated paragraphs and GFM table commands work in one docum
   await button("分屏预览").click();
   await expect(page.getByLabel("实时预览").getByRole("cell", { name: "表内文字" })).toBeVisible();
 });
+
+test("edits the chosen formula in a table and both spellings of display math without touching neighboring Markdown", async ({
+  page,
+}) => {
+  const raw =
+    "\uFEFF---\r\ntitle: 方程\r\n---\r\n\r\n> 水 $\\ce{H2O}$。\r\n\r\n| 左   | 右   |\r\n| :--- | ---: |\r\n| $n$  | $n$  |\r\n\r\n$$x^2$$\r\n\r\n$$\r\nE=mc^2\r\n$$\r\n";
+  await page.route("**/api/editor/source?**", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: { ...(await r.json()), markdown: raw } });
+  });
+  await page.goto("/guide");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("编辑此页").click();
+  const dialog = page.getByRole("dialog", { name: "编辑公式" });
+  const field = dialog.getByRole("textbox", { name: "LaTeX 公式" });
+  const second = button("编辑行内公式 n").nth(1);
+  await second.click();
+  await expect(field).toHaveValue("n");
+  await field.fill("\\frac{");
+  await expect(button("应用公式")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(button("完成编辑")).toBeDisabled();
+  await second.focus();
+  await second.press("Enter");
+  await field.fill("m_1");
+  await expect(dialog.locator(".katex")).toBeVisible();
+  await button("应用公式").click();
+  await expect(button("编辑行内公式 n")).toHaveCount(1);
+  await button("撤销").click();
+  await expect(button("完成编辑")).toBeDisabled();
+  await button("重做").click();
+  await button("编辑独立公式 x^2").click();
+  await field.fill("x^3");
+  await button("应用公式").click();
+  await button("编辑独立公式 E=mc^2").click();
+  await field.fill("E=mc^2 + Q");
+  await button("应用公式").click();
+  await button("分屏预览").click();
+  await expect(page.getByLabel("实时预览").locator(".katex-display")).toHaveCount(2);
+  const expected = raw
+    .replace("| $n$  | $n$  |", "| $n$  | $m_1$  |")
+    .replace("x^2", "x^3")
+    .replace("E=mc^2", "E=mc^2 + Q");
+  const draft = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(
+          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
+        ).draft,
+    );
+  await expect.poll(draft).toBe(expected);
+  await page.reload();
+  await button("编辑此页").click();
+  await expect(button("编辑行内公式 m_1")).toBeVisible();
+  await expect.poll(draft).toBe(expected);
+});
+
+test("inserts chemical and display formulas and submits the actual edit through the playground API", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/guide");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("编辑此页").click();
+  const field = page.getByRole("textbox", { name: "LaTeX 公式" });
+  await button("编辑行内公式 \\ce{H2O}").click();
+  await field.fill("\\ce{H2O(l)}");
+  await button("应用公式").click();
+  const paragraph = page.locator(".vpie-document p").filter({ hasText: "记录你想补充的" });
+  await selectText(paragraph, "说明", 0);
+  await button("插入公式").click();
+  await button("化学式").click();
+  await page.keyboard.insertText("NaCl");
+  await expect(field).toHaveValue("\\ce{NaCl}");
+  await button("应用公式").click();
+  await expect(button("编辑行内公式 \\ce{NaCl}")).toBeVisible();
+  await selectText(paragraph, "说明", 0);
+  await button("插入公式").click();
+  await page.getByRole("radio", { name: "独立公式" }).check();
+  await field.fill("E=mc^2");
+  await button("应用公式").click();
+  await expect(button("编辑独立公式 E=mc^2")).toBeVisible();
+  await button("撤销").click();
+  await expect(button("编辑独立公式 E=mc^2")).toHaveCount(0);
+  await expect(button("编辑行内公式 \\ce{NaCl}")).toBeVisible();
+  await button("分屏预览").click();
+  await page.locator(".cm-content").press("ControlOrMeta+End");
+  await button("插入公式").click();
+  await page.getByRole("radio", { name: "独立公式" }).check();
+  await field.fill("\\frac{a}{b}");
+  await button("应用公式").click();
+  await expect(page.getByLabel("实时预览").locator(".katex-display")).toBeVisible();
+  await button("可视化").click();
+  await expect(button("编辑独立公式 \\frac{a}{b}")).toBeVisible();
+  await button("完成编辑").click();
+  await page.getByLabel("用户名").fill("公式测试者");
+  await page.getByLabel("邮箱").fill("reader@example.test");
+  await button("提交修改").click();
+  const link = page.getByRole("link", { name: "查看本地审阅稿" });
+  await expect(link).toBeVisible();
+  const patch = await (await context.request.get(await link.getAttribute("href"))).text();
+  expect(patch).toContain("+水的化学式是 $\\ce{H2O(l)}$。");
+  expect(patch).toContain("$\\ce{NaCl}$");
+  expect(patch).toContain("+\\frac{a}{b}");
+});

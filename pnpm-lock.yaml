@@ -184,6 +184,9 @@ importers:
       '@lucide/vue':
         specifier: 1.77.0
         version: 1.77.0(vue@3.5.44(typescript@5.9.3))
+      '@mdit/plugin-tex':
+        specifier: 1.0.2
+        version: 1.0.2(markdown-it@14.3.3)
       '@milkdown/kit':
         specifier: 7.23.0
         version: 7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.1)(typescript@5.9.3)
@@ -199,6 +202,12 @@ importers:
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0
+      mdast-util-math:
+        specifier: 3.0.0
+        version: 3.0.0
+      micromark-extension-math:
+        specifier: 3.1.0
+        version: 3.1.0
       octokit:
         specifier: 5.0.5
         version: 5.0.5
@@ -587,6 +596,15 @@ packages:
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
+
+  '@mdit/plugin-tex@1.0.2':
+    resolution: {integrity: sha512-pj4xSLKT7ag7oTSLwQTW+QjEi8+/DgEzDXOI1r9bTX9dmFH15H8kbcZMs6wI5bgW26r4+yIU5OBaVsnesBgzYg==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      markdown-it: ^14.2.0
+    peerDependenciesMeta:
+      markdown-it:
+        optional: true
 
   '@milkdown/components@7.23.0':
     resolution: {integrity: sha512-KoGEk2MCrusUeVOQ5ag7O64GmT8aidvskKAkKT2szQA0VtxIgTJ60ughcuAkHibv9yd1FCiba1QBkck0rrlo4Q==}
@@ -2274,6 +2292,12 @@ snapshots:
       vue: 3.5.44(typescript@5.9.3)
 
   '@marijn/find-cluster-break@1.0.4': {}
+
+  '@mdit/plugin-tex@1.0.2(markdown-it@14.3.3)':
+    dependencies:
+      '@types/markdown-it': 14.2.0
+    optionalDependencies:
+      markdown-it: 14.3.3
 
   '@milkdown/components@7.23.0(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.44.1)(typescript@5.9.3)':
     dependencies:

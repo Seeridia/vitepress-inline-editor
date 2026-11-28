@@ -22,6 +22,7 @@ const clientDependencies = [
   "@codemirror/state",
   "@codemirror/view",
   "@lucide/vue",
+  "@mdit/plugin-tex",
   "@milkdown/kit/core",
   "@milkdown/kit/plugin/history",
   "@milkdown/kit/preset/commonmark",

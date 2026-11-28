@@ -20,15 +20,11 @@ test("entering and leaving rich text does not adopt its formatting choices", () 
     "一\r\n__中__\n二",
   );
 });
-test("multiline formulas, interpolation and component bodies keep their original source", () => {
-  for (const block of [
-    "$$\nE = mc^2\n$$",
-    "{{\n  example\n}}",
-    "<ReaderCard>\n\nexample\n\n</ReaderCard>",
-  ]) {
+test("interpolation and component bodies keep their original source", () => {
+  for (const block of ["{{\n  example\n}}", "<ReaderCard>\n\nexample\n\n</ReaderCard>"]) {
     const original = block + "\n\n正文。\n";
     assert(acceptsChange(original, original.replace("正文", "文章")));
-    assert(!acceptsChange(original, original.replace(/mc\^2|example/, "revision")));
+    assert(!acceptsChange(original, original.replace("example", "revision")));
   }
 });
 test("quote prose and literal table cell text can change while host syntax stays protected", () => {
@@ -52,7 +48,6 @@ test("quote prose and literal table cell text can change while host syntax stays
   assert(acceptsChange("> 引用\n", "引用\n"));
   for (const [before, after] of [
     ["[!NOTE]", "[!TIP]"],
-    ["$x^2$", "$y$"],
     ['rowspan="2"', 'rowspan="1"'],
     ["<sub>2</sub>", "<sup>2</sup>"],
     ["{{ value }}", "{{ other }}"],
@@ -68,11 +63,39 @@ test("ordinary text can change around protected markup, with source checks on th
   for (const changed of [
     text.replace("title: a", "title: b"),
     text.replace("160", "180"),
-    text.replace("H2O", "CO2"),
     text + "\n<Widget />",
     text + "\n<<< ./sample.ts",
   ])
     assert(!acceptsChange(text, changed));
+});
+test("ordinary TeX and mhchem formulas can be added, edited and removed in source", () => {
+  const source = "> 水 $\\ce{H2O}$\r\n\r\n| $n$ | $n$ |\r\n\r\n$$\r\nE = mc^2\r\n$$\r\n";
+  const edited = source
+    .replace("H2O", "H2O(l)")
+    .replace("$n$ |\r", "$n+1$ |\r")
+    .replace("mc^2", "\\frac{a}{b}");
+  assert(acceptsChange(source, edited));
+  assert(acceptsChange(source, source + "\n$$\\ce{Na}<\\ce{Mg}$$\n"));
+  const aligned = "$\\begin{aligned}\n  a &= b \\\\\n  c &= d\n\\end{aligned}$";
+  assert(acceptsChange(aligned, aligned.replace("c &= d", "c &= 2d")));
+  assert(acceptsChange(source, source.replace("$\\ce{H2O}$", "")));
+  const custom = "宿主公式 $\\siteMacro{x}$，正文。";
+  assert(acceptsChange(custom, custom.replace("正文", "说明")));
+  assert(acceptsChange(custom, custom.replace("\\siteMacro{x}", "x^2")));
+  for (const proposed of [
+    "$\\frac{a}$",
+    "$\\siteMacro{y}$",
+    "$$\nunclosed",
+    "$<ReaderCard />$",
+    "$\\href{https://example.test}{x}$",
+    "$\{\{ reader \}\}$",
+  ]) {
+    assert.equal(acceptsChange("正文", proposed), false, proposed);
+  }
+  assert(!acceptsChange("`$x$`", "`$y$`"));
+  assert(
+    !acceptsChange("<ReaderCard>\n\n$x$\n\n</ReaderCard>", "<ReaderCard>\n\n$y$\n\n</ReaderCard>"),
+  );
 });
 test("host hook, real Chinese source path and page opt-out are preserved", async () => {
   const options = {

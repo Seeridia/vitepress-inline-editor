@@ -8,6 +8,7 @@ export type FormatAction =
   | "h2"
   | "h3"
   | "table"
+  | "formula"
   | "row"
   | "column"
   | "undo"
@@ -18,4 +19,13 @@ export interface FormatState {
   inTable: boolean;
   undo: boolean;
   redo: boolean;
+}
+
+export interface FormulaRequest {
+  value: string;
+  display: boolean;
+  editing: boolean;
+  allowBlock: boolean;
+  apply: (value: string, display: boolean) => void;
+  focus: () => void;
 }
