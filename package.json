@@ -1,7 +1,15 @@
 {
   "name": "vitepress-inline-editor",
-  "version": "0.1.0-dev.5",
+  "version": "0.1.0-beta.1",
   "description": "Edit VitePress articles in place and submit Markdown changes for review.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Seeridia/vitepress-inline-editor.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta"
+  },
   "type": "module",
   "files": [
     "dist",
@@ -38,6 +46,7 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "build": "tsc -p tsconfig.node.json && vite build && vue-tsc -p tsconfig.client.json --emitDeclarationOnly",
+    "prepack": "pnpm run build",
     "dev": "pnpm run build && vitepress dev playground --host 127.0.0.1",
     "playground:build": "vitepress build playground",
     "test": "pnpm run build && node --test tests/*.test.mjs",

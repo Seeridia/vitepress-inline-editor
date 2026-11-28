@@ -22,15 +22,10 @@ pnpm dev --port 5173
 
 ## 接入另一个站点
 
-先在插件仓库构建并打包，再在目标站点安装同一个文件。
+在目标站点安装 npm 上的 Beta 版本，并将解析出的精确版本与锁文件一同提交。
 
 ```sh
-# 插件仓库
-pnpm run build
-pnpm pack --pack-destination /tmp
-
-# 目标站点仓库
-pnpm add /tmp/vitepress-inline-editor-0.1.0-dev.5.tgz
+pnpm add --save-exact vitepress-inline-editor@beta
 ```
 
 站长选择允许编辑的 Markdown 路径。下面假设 `.vitepress/config.mts` 位于内容仓库根目录下的 `.vitepress/`，文章放在 `docs/`。路径规则相对于 Git 仓库根目录。插件负责处理 `srcDir`、路由重写和部署前缀。
