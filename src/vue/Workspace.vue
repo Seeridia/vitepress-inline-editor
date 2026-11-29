@@ -100,6 +100,7 @@ const rebased = computed(() => {
   const patch = createPatch(source.value.path, source.value.markdown, draft.value);
   return applyPatch(latest.value.markdown, patch, { fuzzFactor: 0 });
 });
+let retrySave = false;
 function persist() {
   if (!key || !source.value) return false;
   try {
@@ -109,22 +110,18 @@ function persist() {
         key,
         JSON.stringify({ source: source.value, draft: draft.value, requestId, requestText }),
       );
+    retrySave = false;
     return true;
   } catch {
+    retrySave = true;
     notice.value = "浏览器无法保存草稿，关闭前请复制文本。";
     return false;
   }
 }
-watch(
-  draft,
-  () => {
-    persist();
-  },
-  { flush: "sync" },
-);
+watch(draft, persist, { flush: "sync" });
 function flush() {
   visual.value?.finish();
-  persist();
+  if (retrySave) persist();
 }
 async function getSource(revision: string): Promise<SourceFile> {
   const query = new URLSearchParams({ path: props.meta.path, revision });
@@ -332,15 +329,12 @@ function useLatest() {
   persist();
   checking.value = true;
 }
-function unload() {
-  flush();
-}
 onMounted(() => {
   void load();
-  window.addEventListener("pagehide", unload);
+  window.addEventListener("pagehide", flush);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener("pagehide", unload);
+  window.removeEventListener("pagehide", flush);
   flush();
   abort.abort();
 });

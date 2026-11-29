@@ -50,6 +50,13 @@ async function selectText(locator, text, length = text.length) {
   );
 }
 
+function savedDraft(page) {
+  return page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) => item.startsWith("vpie:"));
+    return key ? JSON.parse(localStorage.getItem(key))?.draft : undefined;
+  });
+}
+
 test("a reader edits one character, restores the draft and reviews the resulting real local Git diff", async ({
   page,
   context,
@@ -221,15 +228,7 @@ test("source editing and undo preserve a BOM and existing mixed line endings", a
     document.dispatchEvent(new Event("selectionchange"));
   });
   await page.keyboard.insertText("三");
-  const draft = () =>
-    page.evaluate(
-      () =>
-        JSON.parse(
-          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))) ??
-            "null",
-        )?.draft,
-    );
-  await expect.poll(draft).toBe(raw.replace("第一", "第三"));
+  await expect.poll(() => savedDraft(page)).toBe(raw.replace("第一", "第三"));
   await page.getByRole("button", { name: "分屏预览" }).click();
   await content.focus();
   await page.keyboard.press("ControlOrMeta+z");
@@ -262,14 +261,7 @@ test("one document edits quotes and both table formats without reformatting neig
     .replace("引用原文", "引用新文")
     .replace("原值", "新值")
     .replace(" 数值 ", " 新数值 ");
-  const draft = () =>
-    page.evaluate(
-      () =>
-        JSON.parse(
-          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
-        ).draft,
-    );
-  await expect.poll(draft).toBe(expected);
+  await expect.poll(() => savedDraft(page)).toBe(expected);
   await selectText(body.locator("p").filter({ hasText: "正文" }), "正文");
   await page.getByRole("button", { name: "有序列表", exact: true }).click();
   await expect(body.locator("ol li")).toContainText("正文");
@@ -279,6 +271,48 @@ test("one document edits quotes and both table formats without reformatting neig
   await expect(body.locator("ol li")).toContainText("正文");
   await page.getByRole("button", { name: "源码", exact: true }).click();
   await expect(page.locator(".cm-content")).toContainText("1.");
+});
+
+test("editing a long padded table saves just the cell change and retries a failed draft write on close", async ({
+  page,
+}) => {
+  const rows = Array.from(
+    { length: 40 },
+    (_, i) => "| " + i + " | " + (i === 11 ? "钠" : "元素") + " ".repeat(120) + "|",
+  );
+  const raw = ["| 序号 | 名称 |", "| ---- | :---- |", ...rows, ""].join("\r\n");
+  await page.route("**/api/editor/source?**", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), markdown: raw } });
+  });
+  await page.goto("/guide");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await button("编辑此页").click();
+  const cell = page.getByRole("cell", { name: "钠", exact: true });
+  await selectText(cell, "钠");
+  await page.keyboard.insertText("金属钠");
+  await expect.poll(() => savedDraft(page)).toBe(raw.replace(" 钠 ", " 金属钠 "));
+
+  await page.evaluate(() => {
+    window.draftWrites = 0;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("vpie:")) {
+        window.draftWrites++;
+        if (window.draftWrites === 1) throw new DOMException("Storage full", "QuotaExceededError");
+      }
+      return set.call(this, key, value);
+    };
+  });
+  await button("源码").click();
+  await button("可视化").click();
+  await selectText(page.getByRole("cell", { name: "金属钠", exact: true }), "钠");
+  expect(await page.evaluate(() => window.draftWrites)).toBe(0);
+  await page.keyboard.insertText("钠🧪");
+  await expect(page.getByText("浏览器无法保存草稿，关闭前请复制文本。")).toBeVisible();
+  await button("关闭编辑").click();
+  await expect.poll(() => savedDraft(page)).toBe(raw.replace(" 钠 ", " 金属钠🧪 "));
+  expect(await page.evaluate(() => window.draftWrites)).toBe(2);
 });
 
 test("callout text, repeated paragraphs and GFM table commands work in one document", async ({
@@ -299,14 +333,7 @@ test("callout text, repeated paragraphs and GFM table commands work in one docum
   await selectText(rich.getByText("相同𠮷文。", { exact: true }).last(), "文");
   await page.keyboard.insertText("字");
   const expected = raw.replace("分享方法", "分享思路").replace(/文。(\r\n)$/, "字。$1");
-  const draft = () =>
-    page.evaluate(
-      () =>
-        JSON.parse(
-          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
-        ).draft,
-    );
-  await expect.poll(draft).toBe(expected);
+  await expect.poll(() => savedDraft(page)).toBe(expected);
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await button("插入表格").click();
@@ -364,18 +391,11 @@ test("edits the chosen formula in a table and both spellings of display math wit
     .replace("| $n$  | $n$  |", "| $n$  | $m_1$  |")
     .replace("x^2", "x^3")
     .replace("E=mc^2", "E=mc^2 + Q");
-  const draft = () =>
-    page.evaluate(
-      () =>
-        JSON.parse(
-          localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith("vpie:"))),
-        ).draft,
-    );
-  await expect.poll(draft).toBe(expected);
+  await expect.poll(() => savedDraft(page)).toBe(expected);
   await page.reload();
   await button("编辑此页").click();
   await expect(button("编辑行内公式 m_1")).toBeVisible();
-  await expect.poll(draft).toBe(expected);
+  await expect.poll(() => savedDraft(page)).toBe(expected);
 });
 
 test("inserts chemical and display formulas and submits the actual edit through the playground API", async ({

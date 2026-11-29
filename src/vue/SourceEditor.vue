@@ -12,7 +12,7 @@ import {
   redoDepth,
 } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-
+import { applySourceChanges } from "../markdown/source";
 import type { FormatAction, FormatState, FormulaRequest } from "./format";
 
 const props = defineProps<{ modelValue: string }>();
@@ -26,14 +26,6 @@ let view: EditorView | undefined;
 let raw = props.modelValue;
 let syncing = false;
 const lf = (s: string) => s.replace(/\r\n?/g, "\n");
-function offsets(s: string) {
-  const indexes = [0];
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === "\r" && s[i + 1] === "\n") i++;
-    indexes.push(i + 1);
-  }
-  return indexes;
-}
 function report(state: EditorState) {
   emit("state", {
     active: [],
@@ -156,18 +148,7 @@ onMounted(() => {
         EditorView.updateListener.of((update) => {
           if (update.docChanged || update.selectionSet) report(update.state);
           if (!update.docChanged || syncing) return;
-          const positions = offsets(raw);
-          const fallback = raw.match(/\r\n|\n|\r/)?.[0] ?? "\n";
-          let next = "",
-            last = 0;
-          update.changes.iterChanges((a, b, _c, _d, insert) => {
-            const start = positions[a],
-              end = positions[b];
-            const newline = raw.slice(start).match(/\r\n|\n|\r/)?.[0] ?? fallback;
-            next += raw.slice(last, start) + insert.toString().replace(/\n/g, newline);
-            last = end;
-          });
-          raw = next + raw.slice(last);
+          raw = applySourceChanges(raw, update.changes);
           emit("update:modelValue", raw);
         }),
       ],

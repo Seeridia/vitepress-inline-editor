@@ -1,4 +1,4 @@
-import { diffChars } from "diff";
+import { diffArrays, diffChars, diffWordsWithSpace } from "diff";
 
 export function frontmatterEnd(source: string): number {
   const bom = source.startsWith("\uFEFF") ? 1 : 0;
@@ -18,10 +18,15 @@ export function editedFragment(raw: string, initial: string, next: string): stri
   const before = normalize(initial);
   const after = normalize(next);
   if (before === after) return raw;
+  if (before === raw && !raw.includes("\r")) return after;
   const newline = raw.match(/\r\n|\n|\r/)?.[0] ?? "\n";
   const reserialized = () => after.replace(/\n/g, newline);
   const options = { maxEditLength: 2048 };
-  const alignment = diffChars(before, raw, options);
+  // A run of table padding can exceed the entire character-diff budget.
+  const alignment =
+    Math.abs(before.length - raw.length) > options.maxEditLength
+      ? diffWordsWithSpace(before, raw, options)
+      : diffChars(before, raw, options);
   const changes = diffChars(before, after, options);
   if (!alignment || !changes) return reserialized();
   const runs: { start: number; end: number; rawStart: number }[] = [];
@@ -58,4 +63,46 @@ export function editedFragment(raw: string, initial: string, next: string): stri
     cursor = end;
   }
   return result + raw.slice(copied);
+}
+
+// Match unchanged items first, then pair replacements in order. Newly inserted
+// items have no original spelling. ProseMirror keeps unchanged nodes by identity.
+export function originalIndexes<T>(before: T[], after: T[]): (number | undefined)[] {
+  const indexes: (number | undefined)[] = [];
+  let index = 0,
+    removed = 0;
+  for (const part of diffArrays(before, after)) {
+    if (part.removed) {
+      removed = part.value.length;
+      index += removed;
+    } else {
+      for (let i = 0; i < part.value.length; i++) {
+        if (!part.added) indexes.push(index++);
+        else indexes.push(i < removed ? index - removed + i : undefined);
+      }
+      removed = 0;
+    }
+  }
+  return indexes;
+}
+
+// Each GFM row occupies one physical line, including the alignment ruler.
+// Keep unchanged rows and their line endings verbatim when neighboring cells change.
+export function editedTable(raw: string, initial: string, next: string): string {
+  const lines = raw.split(/(\r\n|\n|\r)/);
+  const before = initial.split("\n"),
+    after = next.split("\n");
+  if (lines.length !== 2 * before.length - 1) return editedFragment(raw, initial, next);
+  const indexes = before.length === after.length ? undefined : originalIndexes(before, after);
+  return after
+    .map((line, i) => {
+      const from = indexes ? indexes[i] : i;
+      const separator =
+        i === 0 ? "" : (from !== undefined && lines[2 * from - 1]) || lines[1] || "\n";
+      return (
+        separator +
+        (from === undefined ? line : editedFragment(lines[2 * from], before[from], line))
+      );
+    })
+    .join("");
 }

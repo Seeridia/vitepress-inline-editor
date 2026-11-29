@@ -38,9 +38,9 @@ export async function submit(
   const previous = await existing();
   if (previous) return previous;
   const marker = "Editor-Submission: " + digest;
+  const isSubmission = async (revision: string) => (await store.message(revision)).endsWith(marker);
   let tip = await store.head(ref);
-  const message = tip ? await store.message(tip) : "";
-  if (!message.endsWith(marker) || !tip) {
+  if (!tip || !(await isSubmission(tip))) {
     const { head, file } = await readSource(store, branch, draft.path, draft.baseCommit);
     if (file.blob !== draft.baseBlob)
       throw new HttpError(409, "invalid_base", "稿件基准与原文件不匹配");
@@ -56,6 +56,7 @@ export async function submit(
       throw new HttpError(409, "stale_source", "原文已更新，请对照新版后重新提交", {
         latestRevision: head,
       });
+    let needsCommit = true;
     if (!tip) {
       try {
         await store.createBranch(ref, head);
@@ -63,14 +64,15 @@ export async function submit(
       } catch (e) {
         tip = await store.head(ref);
         if (!tip) throw e;
+        // Another submission may have created and committed the branch first.
+        needsCommit = !(await isSubmission(tip));
       }
     }
-    // A competing request may have written this branch since our first read.
-    const tipMessage = await store.message(tip);
-    if (!tipMessage.endsWith(marker)) {
+    if (needsCommit) {
       if (
-        !(await store.isAncestor(tip, head)) ||
-        (await store.file(draft.path, tip))?.blob !== file.blob
+        tip !== head &&
+        (!(await store.isAncestor(tip, head)) ||
+          (await store.file(draft.path, tip))?.blob !== file.blob)
       )
         throw collision();
       try {
@@ -78,7 +80,7 @@ export async function submit(
       } catch (e) {
         const winner = await store.head(ref);
         if (!winner || winner === tip) throw e;
-        if (!(await store.message(winner)).endsWith(marker)) throw collision();
+        if (!(await isSubmission(winner))) throw collision();
       }
     }
   }

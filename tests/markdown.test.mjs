@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editedFragment, frontmatterEnd } from "../dist/markdown/document.js";
+import { ChangeSet } from "@codemirror/state";
+import { editedFragment, editedTable, frontmatterEnd } from "../dist/markdown/document.js";
+import { applySourceChanges } from "../dist/markdown/source.js";
 import { acceptsChange } from "../dist/markdown/policy.js";
 import { withInlineEditor } from "vitepress-inline-editor/vitepress";
 
@@ -25,6 +27,39 @@ test("interpolation and component bodies keep their original source", () => {
     const original = block + "\n\n正文。\n";
     assert(acceptsChange(original, original.replace("正文", "文章")));
     assert(!acceptsChange(original, original.replace("example", "revision")));
+  }
+});
+test("padded GFM rows keep their original spelling through cell edits and row insertion or removal", () => {
+  const wide = " ".repeat(3000);
+  const raw = "| 甲 | 乙 |\r\n| :------ | ----: |\n| 钠" + wide + "| $x$ |\r\n| 钠  | __末__ |";
+  const canonical = "|甲|乙|\n|:-|-:|\n|钠|$x$|\n|钠|**末**|";
+  const changed = canonical.replace("|钠|$x$|", "|金钠🧪|$x+1$|");
+  const expected = raw.replace(" 钠" + wide, " 金钠🧪" + wide).replace("$x$", "$x+1$");
+  assert.equal(editedTable(raw, canonical, changed), expected);
+  assert.equal(editedTable(raw, canonical, canonical + "\n|新|$y$|"), raw + "\r\n|新|$y$|");
+  assert.equal(
+    editedTable(raw, canonical, canonical.replace("|钠|$x$|\n", "")),
+    raw.replace("\n| 钠" + wide + "| $x$ |", ""),
+  );
+});
+test("ordered CodeMirror changes preserve CRLF, lone CR, LF and UTF-16 selection offsets", () => {
+  const raw = "\uFEFF甲\r\n乙🧪\r丙\n丁\r\n戊";
+  const doc = raw.replace(/\r\n?/g, "\n");
+  const changes = ChangeSet.of(
+    [
+      { from: doc.indexOf("乙"), to: doc.indexOf("乙") + 3, insert: "水\n气" },
+      { from: doc.indexOf("丁") - 1, to: doc.indexOf("丁") + 1, insert: "盐" },
+      { from: doc.length, insert: "\n末" },
+    ],
+    doc.length,
+  );
+  assert.equal(applySourceChanges(raw, changes), "\uFEFF甲\r\n水\r气\r丙盐\r\n戊\r\n末");
+  for (const newline of ["\n", "\r", "\r\n"]) {
+    const text = "一" + newline + "二" + newline + "三";
+    assert.equal(
+      applySourceChanges(text, ChangeSet.of({ from: 1, to: 2, insert: "🧪" }, 5)),
+      "一🧪二" + newline + "三",
+    );
   }
 });
 test("quote prose and literal table cell text can change while host syntax stays protected", () => {

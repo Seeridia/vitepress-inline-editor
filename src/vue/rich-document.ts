@@ -2,13 +2,18 @@ import type { Ctx } from "@milkdown/kit/ctx";
 import { remarkCtx, schemaCtx, serializerCtx } from "@milkdown/kit/core";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import { ParserState, type MarkdownNode } from "@milkdown/kit/transformer";
-import { diffArrays } from "diff";
-import { editedFragment, frontmatterEnd } from "../markdown/document.js";
+import {
+  editedFragment,
+  editedTable,
+  frontmatterEnd,
+  originalIndexes,
+} from "../markdown/document.js";
 
 interface Block {
   node: ProseNode;
   start: number;
   end: number;
+  serialized?: string;
 }
 
 // Parse the complete remark tree first so references and nested GFM structures resolve together.
@@ -38,49 +43,34 @@ export function openRichDocument(ctx: Ctx, source: string) {
     blocks.push({ node: initial.firstChild!, start: source.length, end: source.length });
   const originalNodes = blocks.map((b) => b.node),
     newline = body.match(/\r\n|\r|\n/)?.[0] ?? "\n";
-  const cache = new WeakMap<ProseNode, string>();
+  const cache = new WeakMap<ProseNode, { original?: Block; text: string }>();
   function markdown(node: ProseNode) {
-    if (!cache.has(node))
-      cache.set(
-        node,
-        node.type.name === "paragraph" && !node.content.size
-          ? ""
-          : serialize(schema.topNodeType.create(null, node)).replace(/\n$/, ""),
-      );
-    return cache.get(node)!;
+    return node.type.name === "paragraph" && !node.content.size
+      ? ""
+      : serialize(schema.topNodeType.create(null, node)).replace(/\n$/, "");
+  }
+  function blockSource(node: ProseNode, original?: Block) {
+    if (original?.node === node) return source.slice(original.start, original.end);
+    const cached = cache.get(node);
+    if (cached && cached.original === original) return cached.text;
+    const next = markdown(node);
+    let text: string;
+    if (original) {
+      const edit =
+        node.type.name === "table" && node.type === original.node.type
+          ? editedTable
+          : editedFragment;
+      original.serialized ??= markdown(original.node);
+      text = edit(source.slice(original.start, original.end), original.serialized, next);
+    } else text = next.replace(/\n/g, newline);
+    cache.set(node, { original, text });
+    return text;
   }
   function read(doc: ProseNode) {
     if (initial.eq(doc)) return source;
     const nodes: ProseNode[] = [];
     doc.forEach((n) => nodes.push(n));
-    const entries: { raw: string; index?: number }[] = [];
-    let index = 0,
-      removed = 0,
-      added: ProseNode[] = [];
-    function flush() {
-      for (let i = 0; i < added.length; i++) {
-        const old = i < removed ? blocks[index + i] : undefined;
-        const raw = old
-          ? editedFragment(source.slice(old.start, old.end), markdown(old.node), markdown(added[i]))
-          : markdown(added[i]).replace(/\n/g, newline);
-        entries.push({ raw, index: old ? index + i : undefined });
-      }
-      index += removed;
-      removed = 0;
-      added = [];
-    }
-    for (const part of diffArrays(originalNodes, nodes, { comparator: (a, b) => a === b })) {
-      if (part.removed) removed += part.value.length;
-      else if (part.added) added.push(...part.value);
-      else {
-        flush();
-        for (const _node of part.value) {
-          const block = blocks[index];
-          entries.push({ raw: source.slice(block.start, block.end), index: index++ });
-        }
-      }
-    }
-    flush();
+    const indexes = originalIndexes(originalNodes, nodes);
     let result = source.slice(0, blocks[0].start);
     let nextGap = 1;
     // Remark resolves link definitions before creating editor nodes. Retain any
@@ -93,11 +83,13 @@ export function openRichDocument(ctx: Ctx, source: string) {
       }
       return raw;
     }
-    entries.forEach((entry, i) => {
-      const previous = entries[i - 1]?.index;
-      const adjacent = previous !== undefined && entry.index === previous + 1;
-      const gap = entry.index === undefined ? "" : gapsThrough(entry.index, adjacent);
-      result += (gap || (i && !adjacent ? newline + newline : "")) + entry.raw;
+    nodes.forEach((node, i) => {
+      const index = indexes[i],
+        previous = indexes[i - 1];
+      const adjacent = previous !== undefined && index === previous + 1;
+      const gap = index === undefined ? "" : gapsThrough(index, adjacent);
+      result += gap || (i && !adjacent ? newline + newline : "");
+      result += blockSource(node, index === undefined ? undefined : blocks[index]);
     });
     return (
       result + gapsThrough(blocks.length - 1, false) + source.slice(blocks[blocks.length - 1].end)
